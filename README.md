@@ -29,7 +29,7 @@ video -> (optional cut) -> audio -> subtitles (Whisper) -> translate to Vietname
 - **Speech-to-text**: Faster-Whisper on GPU (falls back to CPU), source language English, Chinese or Japanese.
 - **Translation**: HuggingFace Hy-MT2-1.8B (offline, 4-bit, default), Google Translate (online, free), or EnViT5 (offline, English only).
 - **Voice-over**: VieNeu-TTS v3 Turbo (offline, 23 Vietnamese voices, voice cloning, default) or Edge-TTS (online, 2 voices). Clips are fitted to the subtitle timing automatically.
-- **Fix the translation**: tick *stop after translating* and the job waits after translation; `[edit subs]` opens every line next to the original, saving continues to the voice-over. Works on finished jobs too: only the edited lines are voiced again.
+- **Fix the translation**: tick *stop after translating* and the job waits after translation; `[edit subs]` opens every line next to the original, saving continues to the voice-over. Works on finished jobs too: only the edited lines are voiced again. The editor flags lines to check (untranslated, a dropped number, a name kept in one line but changed in another, the same source line translated two ways, too many characters for the time slot) and can show only those.
 - **Keep the music**: optional vocal removal (Demucs `htdemucs`, ~80 MB model, fits a 4 GB GPU) drops the original voice and keeps the music/effects under the Vietnamese voice-over.
 - **Add music**: upload your own track (mp3, wav, m4a…); it loops under the whole voice-over at its own level.
 - **Video**: burned-in Vietnamese subtitles (NVENC when available), soft-subtitle MP4, optional cut (start/end time), horizontal flip, a blur band to hide the source video's own subtitles, and a "Cre: <channel>" source credit.

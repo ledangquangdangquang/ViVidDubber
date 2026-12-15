@@ -27,7 +27,7 @@ video -> (cắt, tuỳ chọn) -> audio -> phụ đề (Whisper) -> dịch sang 
 - **Nhận diện giọng nói**: Faster-Whisper chạy GPU (tự quay về CPU), ngôn ngữ nguồn Anh, Trung hoặc Nhật.
 - **Dịch**: HuggingFace Hy-MT2-1.8B (offline, 4-bit, mặc định), Google Translate (online, miễn phí) hoặc EnViT5 (offline, chỉ từ tiếng Anh).
 - **Lồng tiếng**: VieNeu-TTS v3 Turbo (offline, 23 giọng Việt, clone giọng, mặc định) hoặc Edge-TTS (online, 2 giọng). Mỗi câu tự khớp với thời gian phụ đề.
-- **Sửa bản dịch**: tick *dừng sau khi dịch* thì job chờ sau bước dịch; `[sửa phụ đề]` mở từng dòng cạnh câu gốc, lưu là chạy tiếp sang lồng tiếng. Dùng được cả với job đã xong: chỉ những dòng sửa mới được đọc lại.
+- **Sửa bản dịch**: tick *dừng sau khi dịch* thì job chờ sau bước dịch; `[sửa phụ đề]` mở từng dòng cạnh câu gốc, lưu là chạy tiếp sang lồng tiếng. Dùng được cả với job đã xong: chỉ những dòng sửa mới được đọc lại. Trình sửa đánh dấu các câu nên xem lại (chưa dịch, mất số, tên giữ nguyên ở câu này nhưng đổi ở câu khác, cùng câu gốc mà dịch hai kiểu, quá nhiều chữ so với thời gian) và có thể chỉ hiện các câu đó.
 - **Giữ nhạc nền**: tuỳ chọn tách giọng (Demucs `htdemucs`, model ~80 MB, chạy được trên GPU 4 GB) bỏ giọng gốc, giữ nhạc/hiệu ứng dưới giọng Việt.
 - **Chèn nhạc nền**: tải lên file nhạc riêng (mp3, wav, m4a…), lặp lại suốt video dưới giọng Việt với mức âm lượng riêng.
 - **Video**: burn phụ đề Việt (dùng NVENC nếu có), MP4 phụ đề mềm, cắt đoạn (thời điểm bắt đầu/kết thúc), lật ngang, làm mờ dải đáy để che phụ đề có sẵn của video gốc, ghi "Cre: <tên kênh>" lên video.

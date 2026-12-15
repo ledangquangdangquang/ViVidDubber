@@ -292,6 +292,10 @@ a { color: var(--color-accent); }
 .field > label { color: var(--color-ink-2); font-size: var(--text-sm); }
 .field-help { color: var(--color-muted); font-size: var(--text-xs); }
 .field-help:empty { display: none; }
+.srt-summary { font-size: var(--text-xs); color: var(--color-muted); }
+.srt-summary[data-flagged] { color: var(--color-warn); }
+.srt-issues { margin: 0; padding-left: 1.25rem; color: var(--color-warn); font-size: var(--text-xs); }
+.srt-issues:empty { display: none; }
 
 select, .text-input {
   width: 100%;
@@ -752,6 +756,8 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
     </header>
     <div class="sheet-body">
       <p class="field-help" id="srtEditHelp"></p>
+      <p class="srt-summary" id="srtSummary" aria-live="polite"></p>
+      <label class="check"><input id="srtOnlyFlagged" type="checkbox"><span class="box" aria-hidden="true"></span><span data-i18n="srt_only_flagged">only show lines to check</span></label>
       <div class="group" id="srtRows"></div>
     </div>
     <footer class="sheet-foot">
@@ -822,6 +828,10 @@ const I18N = {
     srt_save_review: 'save & continue', srt_save_redo: 'save & render again',
     srt_help_review: 'Fix the translation, then save: the voice-over and the burned subtitles use this text. [resume] on the job keeps it as is.',
     srt_help_redo: 'Saving renders the video again. Only edited lines are voiced again; the rest come from the cache.',
+    srt_only_flagged: 'only show lines to check', srt_issues_none: 'No problems found.', srt_issues_count: '{n} line(s) to check.',
+    srt_issue_empty: 'Empty: saving is refused.', srt_issue_untranslated: 'Looks untranslated (no Vietnamese).',
+    srt_issue_number: 'Number {n} from the source is missing.', srt_issue_name: '"{n}" is kept as is in line {k} but missing here.',
+    srt_issue_variant: 'Same source as line {k}, translated differently.', srt_issue_fast: '{c} chars/s: too long for its time, the voice will be sped up.',
     ctl_cancel: '[cancel]', ctl_cancel_title: 'Cancel job', ctl_remove_title: 'Delete job and its files', confirm_remove: 'Delete job "{name}" and its output files?',
     chip_running: 'running {p}%', chip_queued: 'queued #{n}', chip_paused: 'paused', chip_done: 'done {t}', chip_error: 'error',
     warning: 'Warning: {w}', dl_burned_orig: 'vi_burned.mp4 (original audio)', export_btn: '→ Downloads', export_done: '✓ copied to Downloads',
@@ -920,6 +930,10 @@ const I18N = {
     srt_save_review: 'lưu & chạy tiếp', srt_save_redo: 'lưu & làm lại video',
     srt_help_review: 'Sửa bản dịch rồi lưu: giọng đọc và phụ đề burn dùng nội dung này. Bấm [tiếp] ở job để giữ nguyên bản dịch.',
     srt_help_redo: 'Lưu sẽ làm lại video. Chỉ dòng đã sửa được đọc lại, các dòng khác lấy từ cache.',
+    srt_only_flagged: 'chỉ hiện câu nên xem lại', srt_issues_none: 'Không thấy lỗi nào.', srt_issues_count: '{n} câu nên xem lại.',
+    srt_issue_empty: 'Trống: không lưu được.', srt_issue_untranslated: 'Có vẻ chưa dịch (không có tiếng Việt).',
+    srt_issue_number: 'Thiếu số {n} của câu gốc.', srt_issue_name: '"{n}" giữ nguyên ở câu {k} nhưng ở đây không có.',
+    srt_issue_variant: 'Cùng câu gốc với câu {k} nhưng dịch khác.', srt_issue_fast: '{c} ký tự/giây: dài so với thời gian, giọng đọc sẽ bị tua nhanh.',
     ctl_cancel: '[huỷ]', ctl_cancel_title: 'Huỷ job', ctl_remove_title: 'Xoá job và file của nó', confirm_remove: 'Xoá job "{name}" cùng các file đầu ra?',
     chip_running: 'chạy {p}%', chip_queued: 'chờ #{n}', chip_paused: 'dừng', chip_done: 'xong {t}', chip_error: 'lỗi',
     warning: 'Cảnh báo: {w}', dl_burned_orig: 'vi_burned.mp4 (audio gốc)', export_btn: '→ Downloads', export_done: '✓ đã chép vào Downloads',
@@ -2110,9 +2124,84 @@ function srtRow(block, i) {
   text.id = `srtLine${i}`;
   text.rows = 2;
   text.value = block.text;
-  field.append(label, source, text);
+  const issues = document.createElement('ul');
+  issues.className = 'srt-issues';
+  field.append(label, source, text, issues);
   return field;
 }
+
+// Heuristic checks shown under each cue while editing; they only point, saving is never blocked by them.
+const VI_MARKS = /[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]/i;
+// The VieNeu clone voice reads ~14 chars/s (median of 376 clips, job c8d7e9b244f5); past 28 the dub plays it >2x fast.
+const SRT_MAX_CPS = 28;
+const SRT_NAME_RE = /(?<!^|[.?!]\s*|["“'‘(]\s*)\b[A-Z][A-Za-z0-9]+\b/g;  // capitalised, not at a sentence start
+const srtPlain = s => s.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '').replace(/\s+/g, ' ').trim();
+// 1,000 = 1.000; 3.5 = 3,5; 100k = 100.000
+const srtNums = s => s.replace(/(\d)[.,](?=\d)/g, '$1').replace(/(\d+)k\b/gi, '$1000').match(/\d+/g) || [];
+const srtSec = ts => ts.replace(',', '.').split(':').reduce((acc, part) => acc * 60 + Number(part), 0);
+
+function srtIssues(blocks, texts) {
+  const issues = texts.map(() => []);
+  const names = blocks.map(() => new Set()), bySource = new Map();
+  blocks.forEach((b, i) => {
+    const text = texts[i].trim(), src = b.source.trim();
+    if (!text) { issues[i].push(t('srt_issue_empty')); return; }
+    const cps = text.length / Math.max(srtSec(b.end) - srtSec(b.start), 0.25);  // 0.25 s: the dub's slot floor
+    if (cps > SRT_MAX_CPS) issues[i].push(t('srt_issue_fast', { c: Math.round(cps) }));
+    if (!src) return;  // .srt mode: nothing to compare with
+    const words = text.split(/\s+/).length;  // one bare word ("Benchmax.") is usually a name, kept on purpose
+    if ((words >= 2 && srtPlain(text) === srtPlain(src)) || (!VI_MARKS.test(text) && words >= 4))
+      issues[i].push(t('srt_issue_untranslated'));
+    const nums = srtNums(text), missing = srtNums(src).filter(n => !nums.includes(n));
+    if (missing.length) issues[i].push(t('srt_issue_number', { n: missing.join(', ') }));
+    // Names: capitalised words not at a sentence start (zh/ja sources have none, so this is Latin-only).
+    for (const m of src.matchAll(SRT_NAME_RE)) names[i].add(m[0]);
+    const key = srtPlain(src);
+    if (key.split(' ').length >= 4) bySource.set(key, [...(bySource.get(key) || []), i]);
+  });
+  // A name the translation keeps in some lines but drops in others is usually a mistranslated name.
+  // Case-sensitive on both sides: "So" opening a run-on Whisper line must not match the Vietnamese "so sánh".
+  for (const name of new Set(names.flatMap(set => [...set]))) {
+    const re = new RegExp(`\\b${name}\\b`);
+    const lines = blocks.map((b, i) => i).filter(i => names[i].has(name) && texts[i].trim());
+    const kept = lines.find(i => re.test(texts[i]));
+    if (kept === undefined) continue;
+    for (const i of lines) if (!re.test(texts[i])) issues[i].push(t('srt_issue_name', { n: name, k: kept + 1 }));
+  }
+  for (const lines of bySource.values()) {
+    for (const i of lines) {
+      const other = lines.find(j => srtPlain(texts[j]) !== srtPlain(texts[i]));
+      if (other !== undefined) issues[i].push(t('srt_issue_variant', { k: other + 1 }));
+    }
+  }
+  return issues;
+}
+
+let srtBlocks = [];
+function lintSrt() {
+  const fields = [...srtRows.querySelectorAll('.field')];
+  const issues = srtIssues(srtBlocks, fields.map(f => f.querySelector('textarea').value));
+  fields.forEach((field, i) => {
+    field.querySelector('.srt-issues').replaceChildren(...issues[i].map(text => {
+      const li = document.createElement('li');
+      li.textContent = text;
+      return li;
+    }));
+    field.toggleAttribute('data-flagged', issues[i].length > 0);
+  });
+  const flagged = issues.filter(list => list.length).length;
+  srtSummary.textContent = flagged ? t('srt_issues_count', { n: flagged }) : t('srt_issues_none');
+  srtSummary.toggleAttribute('data-flagged', flagged > 0);
+}
+// Applied on open and on toggle only, so a line being fixed doesn't vanish while you type in it.
+function filterSrt() {
+  const only = srtOnlyFlagged.checked;
+  srtRows.querySelectorAll('.field').forEach(field => { field.hidden = only && !field.hasAttribute('data-flagged'); });
+}
+const srtSummary = document.getElementById('srtSummary');
+const srtOnlyFlagged = document.getElementById('srtOnlyFlagged');
+srtOnlyFlagged.addEventListener('change', filterSrt);
+srtRows.addEventListener('input', lintSrt);
 
 async function openSrtEditor(job) {
   srtJobId = job.id;
@@ -2120,6 +2209,7 @@ async function openSrtEditor(job) {
   srtEditHelp.dataset.i18n = rerender ? 'srt_help_redo' : 'srt_help_review';
   srtSaveBtn.dataset.i18n = rerender ? 'srt_save_redo' : 'srt_save_review';
   srtError.textContent = '';
+  srtSummary.textContent = '';
   const loading = document.createElement('p');
   loading.className = 'field-help';
   loading.dataset.i18n = 'srt_loading';
@@ -2130,7 +2220,10 @@ async function openSrtEditor(job) {
   try {
     const res = await fetch(`/api/jobs/${job.id}/subtitles`);
     if (!res.ok) throw await apiError(res);
-    srtRows.replaceChildren(...(await res.json()).blocks.map(srtRow));
+    srtBlocks = (await res.json()).blocks;
+    srtRows.replaceChildren(...srtBlocks.map(srtRow));
+    lintSrt();
+    filterSrt();
     srtSaveBtn.disabled = false;
   } catch (err) {
     srtError.textContent = err.message;
