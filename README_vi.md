@@ -30,7 +30,7 @@ video -> (cắt, tuỳ chọn) -> audio -> phụ đề (Whisper) -> dịch sang 
 - **Sửa bản dịch**: tick *dừng sau khi dịch* thì job chờ sau bước dịch; `[sửa phụ đề]` mở từng dòng cạnh câu gốc, lưu là chạy tiếp sang lồng tiếng. Dùng được cả với job đã xong: chỉ những dòng sửa mới được đọc lại. Trình sửa đánh dấu các câu nên xem lại (chưa dịch, mất số, tên giữ nguyên ở câu này nhưng đổi ở câu khác, cùng câu gốc mà dịch hai kiểu, quá nhiều chữ so với thời gian) và có thể chỉ hiện các câu đó.
 - **Giữ nhạc nền**: tuỳ chọn tách giọng (Demucs `htdemucs`, model ~80 MB, chạy được trên GPU 4 GB) bỏ giọng gốc, giữ nhạc/hiệu ứng dưới giọng Việt.
 - **Chèn nhạc nền**: tải lên file nhạc riêng (mp3, wav, m4a…), lặp lại suốt video dưới giọng Việt với mức âm lượng riêng.
-- **Video**: burn phụ đề Việt (dùng NVENC nếu có), MP4 phụ đề mềm, cắt đoạn (thời điểm bắt đầu/kết thúc), lật ngang, làm mờ dải đáy để che phụ đề có sẵn của video gốc, ghi "Cre: <tên kênh>" lên video.
+- **Video**: burn phụ đề Việt (dùng NVENC nếu có), MP4 phụ đề mềm, cắt đoạn (thời điểm bắt đầu/kết thúc), lật ngang, làm mờ dải đáy để che phụ đề có sẵn của video gốc, ghi "Cre: <tên kênh>" lên video, và khung dọc 9:16 cho Reels/Shorts (giữ nguyên cả hình trên nền mờ, hoặc cắt lấy phần giữa theo 4:5; dải tiêu đề phía trên và một dòng chữ phía dưới).
 - **Chỉ phụ đề**: bỏ tick lồng tiếng để có video burn phụ đề Việt, giữ nguyên audio gốc.
 - **Hàng đợi**: nhiều file hoặc cả playlist YouTube, chạy lần lượt; tạm dừng / tiếp tục / huỷ; tải tất cả kết quả thành file zip.
 - **Cắt bỏ một đoạn khỏi video đã xong**: nút `[cắt]` trên job đã xong bỏ đoạn từ điểm đầu đến điểm cuối khỏi các file kết quả rồi nối phần còn lại, không chạy lại nhận dạng, dịch hay lồng tiếng.
@@ -220,6 +220,7 @@ Mức trộn mặc định: audio gốc 10%, giọng Việt 200%; đặt audio g
 - Burn phụ đề dùng `h264_nvenc` nếu bộ mã hoá GPU hoạt động, không thì dùng `libx264`. Ép dùng CPU bằng `BURN_ENCODER=libx264`.
 - Khi bật lồng tiếng, hình được burn song song trong lúc tạo giọng đọc, sau đó chỉ việc chép audio vào.
 - **Lật video** lật hình trước khi vẽ phụ đề, nên phụ đề vẫn đọc xuôi. **Làm mờ** (0–30% chiều cao) làm mờ dải đáy nằm dưới phụ đề mới. **Tên nguồn** burn dòng "Cre: <tên>" ở góc trên trái; với link YouTube tên là tên kênh, tự điền khi bấm *phân tích* và sửa được. Cả ba chỉ áp dụng cho `vi_burned.mp4`.
+- **Video dọc 9:16** đặt hình (kèm phụ đề và tên nguồn) vào khung 1080×1920, giữa hai dải màu; dải trên ghi tiêu đề, dải dưới ghi một dòng chữ (mỗi dòng tối đa 40 ký tự, để trống = dải trơn). Mặc định giữ nguyên cả hình, phần trống là chính video đó làm mờ; chọn *cắt 4:5* thì hình to hơn nhưng video ngang mất hai mép trái phải. Chỉ áp dụng cho `vi_burned.mp4`.
 
 ## API
 
@@ -232,7 +233,7 @@ Mức trộn mặc định: audio gốc 10%, giọng Việt 200%; đặt audio g
 - `GET|POST /api/clone-voices`, `DELETE /api/clone-voices/{name}`: giọng clone đã lưu
 - `POST /api/preview-voice`: đoạn giọng nghe thử
 
-Các trường chính của `POST /api/jobs`: `source_lang` (`en`/`zh`/`ja`), `whisper_model`, `whisper_device`, `translation_provider` (`huggingface`/`google`/`envit5`), `translate_device`, `translate`, `dub`, `tts_provider` (`vieneu`/`edge`), `tts_voice`, `tts_device`, `background_volume` (0–1), `voice_volume`, `separate_vocals` / `separate_device`, `music_file` / `music_volume` (0–1), `review_srt`, `subtitle_font_size`, `trim_start`, `trim_end`, `flip`, `cover_bottom` (0–0.4), `show_source`, `source_credit`, `credit_position` (`tl`/`tr`/`bl`/`br`), `credit_style` (`outline`/`shadow`/`emboss`/`box`), `credit_font` (`sans`/`serif`/`mono`), `credit_opacity` (0.1–1), `clone_ref_audio` / `clone_voice_name`.
+Các trường chính của `POST /api/jobs`: `source_lang` (`en`/`zh`/`ja`), `whisper_model`, `whisper_device`, `translation_provider` (`huggingface`/`google`/`envit5`), `translate_device`, `translate`, `dub`, `tts_provider` (`vieneu`/`edge`), `tts_voice`, `tts_device`, `background_volume` (0–1), `voice_volume`, `separate_vocals` / `separate_device`, `music_file` / `music_volume` (0–1), `review_srt`, `subtitle_font_size`, `trim_start`, `trim_end`, `flip`, `cover_bottom` (0–0.4), `vertical` / `vertical_layout` (`fit`/`crop`) / `title_top` / `title_bottom` (≤ 40 ký tự), `show_source`, `source_credit`, `credit_position` (`tl`/`tr`/`bl`/`br`), `credit_style` (`outline`/`shadow`/`emboss`/`box`), `credit_font` (`sans`/`serif`/`mono`), `credit_opacity` (0.1–1), `clone_ref_audio` / `clone_voice_name`.
 
 ## Câu hỏi thường gặp
 

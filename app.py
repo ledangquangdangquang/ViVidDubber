@@ -33,7 +33,7 @@ MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024  # 2 GB
 _TIME_RE = re.compile(r"\d+(:\d{1,2}){0,2}(\.\d+)?")  # trim points: 90, 1:30, 1:02:03.5
 JOB_TTL_SECONDS = 3600 * 6  # 6 hours
 
-from pipeline.media import CREDIT_FONTS, CREDIT_POSITIONS, CREDIT_STYLES, burn_subtitles, download_video, extract_audio, mux_soft_subtitles, probe_media, remove_section, replace_audio, resolve_video_urls, trim_video, BILI_ID_RE, YT_ID_RE
+from pipeline.media import CREDIT_FONTS, CREDIT_POSITIONS, CREDIT_STYLES, TITLE_MAX_CHARS, burn_subtitles, download_video, extract_audio, mux_soft_subtitles, probe_media, remove_section, replace_audio, resolve_video_urls, trim_video, BILI_ID_RE, YT_ID_RE
 from pipeline.separate import separate_background
 from pipeline.subtitle import SubtitleBlock, parse_srt, split_for_display, srt_time_to_seconds, write_srt
 from pipeline.transcribe import FasterWhisperTranscriber, regroup_cues
@@ -540,6 +540,10 @@ async def create_job(
     credit_style: str = Form("emboss"),
     credit_font: str = Form("sans"),
     credit_opacity: float = Form(1.0),
+    vertical: str = Form("false"),
+    vertical_layout: str = Form("fit"),
+    title_top: str = Form(""),
+    title_bottom: str = Form(""),
     trim_start: str = Form(""),
     trim_end: str = Form(""),
     clone_ref_audio: UploadFile = File(None),
@@ -562,6 +566,11 @@ async def create_job(
         raise HTTPException(status_code=400, detail="Thời điểm cắt không hợp lệ (vd: 90, 1:30, 1:02:03).")
     if not file and not video_url.strip():
         raise HTTPException(status_code=400, detail="Provide a video file or a YouTube URL.")
+    vertical = "true" if vertical == "true" else "false"
+    vertical_layout = "crop" if vertical_layout == "crop" else "fit"
+    title_top, title_bottom = " ".join(title_top.split()), " ".join(title_bottom.split())
+    if max(len(title_top), len(title_bottom)) > TITLE_MAX_CHARS:  # drawtext can't wrap: longer won't fit the band
+        raise HTTPException(status_code=400, detail=f"Tiêu đề dài quá {TITLE_MAX_CHARS} ký tự.")
 
     _cleanup_jobs()
 
@@ -599,8 +608,8 @@ async def create_job(
         dub = "false"
         translate = "false"
         export_mode = "burn"
-        if flip != "true" and show_source != "true" and cover_bottom <= 0 and not trim_start and not trim_end:
-            raise HTTPException(status_code=400, detail="Transform không có gì để làm: bật flip, cre, làm mờ hoặc cắt đoạn.")
+        if flip != "true" and show_source != "true" and cover_bottom <= 0 and vertical != "true" and not trim_start and not trim_end:
+            raise HTTPException(status_code=400, detail="Transform không có gì để làm: bật flip, cre, làm mờ, video dọc hoặc cắt đoạn.")
     elif job_mode == "srt":
         translate = "false"
         if srt_file is None or not srt_file.filename:
@@ -679,6 +688,10 @@ async def create_job(
             "credit_style": credit_style if credit_style in CREDIT_STYLES else "emboss",
             "credit_font": credit_font if credit_font in CREDIT_FONTS else "sans",
             "credit_opacity": str(max(0.1, min(1.0, credit_opacity))),
+            "vertical": vertical,
+            "vertical_layout": vertical_layout,
+            "title_top": title_top,
+            "title_bottom": title_bottom,
             "trim_start": trim_start,
             "trim_end": trim_end,
             "video_url": video_url,
@@ -1033,6 +1046,14 @@ def _credit_args(opts: dict) -> dict:
             "credit_font": opts.get("credit_font", "sans"), "credit_opacity": float(opts.get("credit_opacity", 1.0))}
 
 
+def _vertical_args(opts: dict) -> dict:
+    """burn_subtitles kwargs for the 9:16 frame with title bands; {} when it's off."""
+    if opts.get("vertical") != "true":
+        return {}
+    return {"vertical": True, "vertical_crop": opts.get("vertical_layout") == "crop",  # fit (whole picture) by default
+            "title_top": opts.get("title_top", ""), "title_bottom": opts.get("title_bottom", "")}
+
+
 def _run_job(job_id: str) -> None:
     with JOBS_LOCK:
         job = JOBS[job_id]
@@ -1108,7 +1129,7 @@ def _run_job(job_id: str) -> None:
             flip = opts.get("flip") == "true"
             cover = float(opts.get("cover_bottom", 0))
             font_size = int(opts.get("subtitle_font_size", 22))
-            credit = _credit_args(opts)
+            credit = {**_credit_args(opts), **_vertical_args(opts)}  # every burn_subtitles look kwarg past flip/cover
             state = _begin_step(job_id, "Transforming video", 80, output_burned_video)
             if state is None:
                 burn_subtitles(input_path, None, output_burned_video, font_size=font_size, flip=flip, cover=cover, **credit)
@@ -1252,7 +1273,7 @@ def _run_job(job_id: str) -> None:
         font_size = int(opts.get("subtitle_font_size", 22))
         flip = opts.get("flip") == "true"
         cover = float(opts.get("cover_bottom", 0))
-        credit = _credit_args(opts)
+        credit = {**_credit_args(opts), **_vertical_args(opts)}  # every burn_subtitles look kwarg past flip/cover
         burn_thread, burn_errors = None, []
         if burn and dub and not output_burned_video.exists() and not burned_video_only.exists():
             # The burn doesn't need the dub audio: encode the picture now, in parallel with TTS, and

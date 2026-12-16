@@ -592,6 +592,19 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
           <span class="field-help" data-i18n="cover_help">Chinese/Japanese videos with burned-in subtitles: ~12–18%.</span>
         </div>
         <label class="check"><input name="flip" value="true" type="checkbox"><span class="box" aria-hidden="true"></span><span data-i18n="flip">flip video horizontally</span></label>
+        <label class="check"><input id="verticalToggle" name="vertical" value="true" type="checkbox"><span class="box" aria-hidden="true"></span><span data-i18n="vertical" data-i18n-attr="title:tip_vertical">vertical 9:16 video (Reels / Shorts)</span></label>
+        <div class="field" id="titleFields" hidden>
+          <label for="verticalLayout" data-i18n="vertical_layout">picture</label>
+          <select id="verticalLayout" name="vertical_layout">
+            <option value="fit" selected data-i18n="layout_fit">whole picture on a blurred background</option>
+            <option value="crop" data-i18n="layout_crop">crop the middle to 4:5 (bigger, loses the sides)</option>
+          </select>
+          <label for="titleTop" data-i18n="title_top">title in the top band</label>
+          <input class="text-input" id="titleTop" name="title_top" type="text" maxlength="40">
+          <label for="titleBottom" data-i18n="title_bottom">line in the bottom band</label>
+          <input class="text-input" id="titleBottom" name="title_bottom" type="text" maxlength="40">
+          <span class="field-help" data-i18n="title_help">Up to 40 characters each; empty = plain band.</span>
+        </div>
         <label class="check"><input id="showSource" name="show_source" value="true" type="checkbox"><span class="box" aria-hidden="true"></span><span data-i18n="show_source">show the source name on the video</span></label>
         <div class="field" id="sourceCreditField" hidden>
           <label for="sourceCredit" data-i18n="source_name">source name</label>
@@ -831,6 +844,11 @@ const I18N = {
     review_srt: 'stop after translating so I can fix the subtitles',
     g_burn: 'burned subtitles', font_size: 'font size', cover: 'blur original subtitles at the bottom',
     cover_help: 'Chinese/Japanese videos with burned-in subtitles: ~12–18%.', off: 'Off', flip: 'flip video horizontally',
+    vertical: 'vertical 9:16 video (Reels / Shorts)', title_top: 'title in the top band', title_bottom: 'line in the bottom band',
+    title_help: 'Up to 40 characters each; empty = plain band.',
+    tip_vertical: 'Burned video only: 1080×1920 with a coloured band above and below the picture. By default the whole picture is kept and a blurred copy fills the space around it; cropping to 4:5 makes it bigger but cuts the left and right edges.',
+    vertical_layout: 'picture', layout_fit: 'whole picture on a blurred background', layout_crop: 'crop the middle to 4:5 (bigger, loses the sides)',
+    v_vertical: '9:16', v_vertical_crop: '9:16 cropped 4:5',
     show_source: 'show the source name on the video', source_name: 'source name', source_ph: 'YouTube: channel name, filled in for you',
     source_help: 'Burned as "Cre: …" on the video. Empty = channel name for YouTube links.',
     credit_pos: 'position', pos_tl: 'top left', pos_tr: 'top right', pos_bl: 'bottom left', pos_br: 'bottom right',
@@ -936,6 +954,11 @@ const I18N = {
     review_srt: 'dừng sau khi dịch để tôi sửa phụ đề',
     g_burn: 'phụ đề burn', font_size: 'cỡ chữ', cover: 'làm mờ phụ đề gốc ở đáy',
     cover_help: 'Video Trung/Nhật có phụ đề in sẵn: ~12–18%.', off: 'Tắt', flip: 'lật video ngang',
+    vertical: 'video dọc 9:16 (Reels / Shorts)', title_top: 'tiêu đề ở dải trên', title_bottom: 'dòng chữ ở dải dưới',
+    title_help: 'Tối đa 40 ký tự mỗi dòng; để trống = dải màu trơn.',
+    tip_vertical: 'Chỉ áp dụng cho video burn: 1080×1920, có dải màu phía trên và dưới hình. Mặc định giữ nguyên cả hình, phần trống quanh hình là chính video đó làm mờ; cắt 4:5 thì hình to hơn nhưng mất hai mép trái phải.',
+    vertical_layout: 'khung hình', layout_fit: 'giữ nguyên cả hình, nền mờ', layout_crop: 'cắt lấy phần giữa 4:5 (to hơn, mất hai mép)',
+    v_vertical: '9:16', v_vertical_crop: '9:16 cắt 4:5',
     show_source: 'ghi tên nguồn lên video', source_name: 'tên nguồn', source_ph: 'YouTube: tự điền tên kênh',
     source_help: 'Hiện thành "Cre: …" trên video. Để trống = tên kênh với link YouTube.',
     credit_pos: 'vị trí', pos_tl: 'trên trái', pos_tr: 'trên phải', pos_bl: 'dưới trái', pos_br: 'dưới phải',
@@ -1477,6 +1500,8 @@ const showSource = document.getElementById('showSource');
 const sourceCredit = document.getElementById('sourceCredit');
 const sourceCreditField = document.getElementById('sourceCreditField');
 showSource.addEventListener('change', () => { sourceCreditField.hidden = !showSource.checked; });
+const verticalToggle = document.getElementById('verticalToggle');
+verticalToggle.addEventListener('change', () => { document.getElementById('titleFields').hidden = !verticalToggle.checked; });
 sourceCredit.addEventListener('input', () => { delete sourceCredit.dataset.auto; });
 function autofillSourceCredit(videos) {
   if (sourceCredit.value && !sourceCredit.dataset.auto) return;
@@ -1498,7 +1523,7 @@ creditOpacity.addEventListener('input', () => { document.getElementById('creditO
 // shortcut: presets live in this browser's localStorage; move them to the server if they must follow you to other browsers.
 // Order matters: source_lang before translation_provider, tts_provider before tts_voice (their change handlers reset the next one).
 const PRESET_FIELDS = ['job_mode', 'video_height', 'source_lang', 'whisper_model', 'translation_provider', 'translateToggle',
-  'subtitle_font_size', 'coverBottom', 'flip', 'show_source', 'credit_position', 'credit_style', 'credit_font', 'credit_opacity', 'dubToggle', 'background_volume', 'voice_volume',
+  'subtitle_font_size', 'coverBottom', 'flip', 'vertical', 'vertical_layout', 'show_source', 'credit_position', 'credit_style', 'credit_font', 'credit_opacity', 'dubToggle', 'background_volume', 'voice_volume',
   'review_srt', 'separate_vocals', 'music_volume', 'tts_provider', 'tts_voice', 'clone_voice_name', 'whisper_device', 'translate_device',
   'separate_device', 'tts_device'];
 const presetSelect = document.getElementById('presetSelect');
@@ -1714,6 +1739,8 @@ form.addEventListener('submit', async event => {
     // The credit belongs to these videos; a typed name kept for the next batch would block the channel autofill.
     sourceCredit.value = '';
     delete sourceCredit.dataset.auto;
+    document.getElementById('titleTop').value = '';  // titles are per video, like the credit
+    document.getElementById('titleBottom').value = '';
     addDialog.close();
   } catch (error) {
     finishWithError(error);
@@ -2125,6 +2152,7 @@ function renderDetails(job) {
   const pic = [];
   if (mode !== 'transform' && o.subtitle_font_size) pic.push(t('v_font', { n: o.subtitle_font_size }));
   if (o.flip === 'true') pic.push(t('v_flip'));
+  if (o.vertical === 'true') pic.push([t(o.vertical_layout === 'crop' ? 'v_vertical_crop' : 'v_vertical'), o.title_top, o.title_bottom].filter(Boolean).map((s, i) => i ? `“${s}”` : s).join(' '));
   if (Number(o.cover_bottom) > 0) pic.push(t('v_blur', { n: pct(o.cover_bottom) }));
   if (o.show_source === 'true') pic.push(o.source_credit ? t('v_credit', { name: o.source_credit }) : t('v_credit_auto'));
   kv.push(['k_picture', pic.join(' · ') || '—']);

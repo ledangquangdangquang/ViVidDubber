@@ -294,11 +294,49 @@ def _credit_filter(credit_file: Path, position: str, style: str, font: str, opac
             f":fontsize=h*0.035:{look}:{CREDIT_POSITIONS.get(position, CREDIT_POSITIONS['tl'])}")
 
 
+# Vertical (Reels/Shorts) layout on a 1080x1920 canvas: two title bands, the picture in the 1080x1350 space between
+# them, either whole on a blurred copy of itself (default) or centre-cropped to 4:5 to fill that space.
+VERTICAL_W, VERTICAL_H, VERTICAL_PIC_H, VERTICAL_BAND = 1080, 1920, 1350, 285
+VERTICAL_BAND_COLOR = "0x7287fd"
+TITLE_MAX_CHARS = 40
+
+
+@lru_cache(maxsize=1)
+def _bold_font_file() -> str:
+    """A bold sans TTF for the title bands ("" if fontconfig has none): `font=Sans:bold` doesn't survive drawtext escaping."""
+    try:
+        return subprocess.run(["fc-match", "-f", "%{file}", "Sans:bold"], capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return ""
+
+
+def _display_size(video_path: Path) -> tuple[int, int]:
+    """Width, height as played: ffmpeg auto-rotates phone videos tagged 90/270 degrees before any filter runs."""
+    video = next(s for s in probe_media(video_path)["streams"] if s.get("codec_type") == "video")
+    rotation = int(float(video.get("tags", {}).get("rotate", 0)))
+    for data in video.get("side_data_list", []):
+        rotation = int(float(data.get("rotation", rotation)))
+    w, h = int(video["width"]), int(video["height"])
+    return (h, w) if abs(rotation) % 180 == 90 else (w, h)
+
+
+def _title_filter(title_file: Path, text: str, y_centre: int) -> str:
+    """drawtext centring `text` (read from `title_file`) on y_centre; drawtext can't wrap, so long titles get a smaller font."""
+    font_file = _bold_font_file()
+    font = f"fontfile={_filter_path(Path(font_file))}" if font_file else "font=Sans"
+    size = min(80, int(1500 / max(len(text), 1)))  # ~0.7 em per bold capital: keeps a 40-char title inside ~1000 px
+    return (f"drawtext=textfile={_filter_path(title_file)}:expansion=none:{font}:fontsize={size}:fontcolor=white"
+            f":borderw=3:bordercolor=black:x=(w-text_w)/2:y={y_centre}-text_h/2")
+
+
 def burn_subtitles(video_path: Path, srt_path: Path | None, output_path: Path, font_size: int = 22, keep_audio: bool = True, flip: bool = False,
                    cover: float = 0.0, credit: str = "", credit_pos: str = "tl", credit_style: str = "outline",
-                   credit_font: str = "sans", credit_opacity: float = 1.0) -> Path:
+                   credit_font: str = "sans", credit_opacity: float = 1.0, vertical: bool = False, vertical_crop: bool = False,
+                   title_top: str = "", title_bottom: str = "") -> Path:
     """Burn subtitles / flip / blur / credit into the picture. `srt_path=None` skips the subtitles
-    filter so a flip-only or credit-only job needs no SRT and no transcription."""
+    filter so a flip-only or credit-only job needs no SRT and no transcription. `vertical` puts the picture
+    (subs and credit included) in a 9:16 frame with `title_top` / `title_bottom` in the bands around it: whole, on
+    a blurred copy of itself, or with `vertical_crop` cut to 4:5 so it fills the space between the bands."""
     require_tool("ffmpeg")
     output_path.parent.mkdir(parents=True, exist_ok=True)
     font_size = max(8, min(72, font_size))
@@ -312,10 +350,37 @@ def burn_subtitles(video_path: Path, srt_path: Path | None, output_path: Path, f
     vf = ("hflip," if flip else "")
     if cover > 0:
         vf += f"split[v][b];[b]crop=iw:ih*{cover:.2f}:0:ih*{1 - cover:.2f},gblur=sigma=40[bl];[v][bl]overlay=0:H-h,"
+    if vertical and vertical_crop:
+        vf += f"crop='min(iw,ih*4/5)':'min(ih,iw*5/4)',scale={VERTICAL_W}:{VERTICAL_PIC_H},setsar=1,"
+        pic_h = VERTICAL_PIC_H
+    elif vertical:
+        w, h = _display_size(video_path)
+        k = min(VERTICAL_W / w, VERTICAL_PIC_H / h)
+        pic_w, pic_h = 2 * round(w * k / 2), 2 * round(h * k / 2)
+        # Background: blurred small (cheap) then scaled up and darkened, so the sharp picture stands out on it.
+        vf += (f"split[fg][bg];[bg]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,boxblur=10,"
+               f"scale={VERTICAL_W}:{VERTICAL_H},eq=brightness=-0.15[bgb];[fg]scale={pic_w}:{pic_h},setsar=1,")
+    if vertical:
+        # libass sizes text by frame height: scale it back to what the same FontSize gives on a 1080-high burn.
+        font_size = max(8, round(font_size * 1080 / pic_h))
     if srt_path is not None:
         vf += f"subtitles={_filter_path(srt_path)}:force_style='FontSize={font_size},Outline=1,Shadow=0,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000',"
     if credit:
-        vf += _credit_filter(credit_file, credit_pos, credit_style, credit_font, credit_opacity)
+        vf += _credit_filter(credit_file, credit_pos, credit_style, credit_font, credit_opacity) + ","
+    if vertical and vertical_crop:
+        vf += f"pad={VERTICAL_W}:{VERTICAL_H}:0:{VERTICAL_BAND}:color={VERTICAL_BAND_COLOR},"
+    elif vertical:
+        bottom_y = VERTICAL_H - VERTICAL_BAND
+        vf = (vf.rstrip(",") + f"[fgs];[bgb][fgs]overlay=(W-w)/2:{VERTICAL_BAND}+({VERTICAL_PIC_H}-h)/2,"
+              f"drawbox=0:0:{VERTICAL_W}:{VERTICAL_BAND}:color={VERTICAL_BAND_COLOR}:t=fill,"
+              f"drawbox=0:{bottom_y}:{VERTICAL_W}:{VERTICAL_BAND}:color={VERTICAL_BAND_COLOR}:t=fill,")
+    if vertical:
+        bottom_centre = VERTICAL_BAND + VERTICAL_PIC_H + VERTICAL_BAND // 2
+        for name, text, y in (("title_top", title_top, VERTICAL_BAND // 2), ("title_bottom", title_bottom, bottom_centre)):
+            if text.strip():
+                title_file = output_path.parent / f"{name}.txt"
+                title_file.write_text(text.strip(), encoding="utf-8")
+                vf += _title_filter(title_file, text.strip(), y) + ","
     vf = vf.strip(",")
     try:
         _run_encode(["ffmpeg", "-y", "-i", str(video_path), *(["-vf", vf] if vf else [])],
