@@ -27,12 +27,14 @@ def test_chunks_stitch_back_to_mix_minus_vocals():
     separate._make_separator = lambda device: FakeSeparator()
     FakeSeparator.calls = 0
     with tempfile.TemporaryDirectory() as tmp:
-        src, out = Path(tmp) / "in.wav", Path(tmp) / "bg.wav"
+        src, out, voc = Path(tmp) / "in.wav", Path(tmp) / "bg.wav", Path(tmp) / "voc.wav"
         audio = _input(src, 1050)  # 10.5 s at 100 Hz: chunks of 3 s + 0.5 s padding, last one partial
-        assert separate.separate_background(src, out, "cpu", chunk_sec=3, pad_sec=0.5) == "cpu"
+        assert separate.separate_background(src, out, "cpu", chunk_sec=3, pad_sec=0.5, vocals_path=voc) == "cpu"
         bg, rate = sf.read(str(out), dtype="float32")
         assert rate == 100 and bg.shape == audio.shape
         assert np.abs(bg - audio * 0.5).max() < 1e-3  # seams included
+        vocals = sf.read(str(voc), dtype="float32")[0]
+        assert vocals.shape == audio.shape and np.abs(vocals - audio * 0.5).max() < 1e-3
         assert FakeSeparator.calls == 4
 
 

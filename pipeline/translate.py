@@ -4,6 +4,7 @@ import json
 import os
 import re
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -26,7 +27,9 @@ def _translate_blocks(
         translator.warnings = []
     # Batch lines of similar length: generate runs until a batch's longest line is done, so mixing short
     # and long lines wastes steps (50 lines on an RTX 3050: 16.3s in file order, 11.0s length-sorted).
-    order = sorted(range(len(blocks)), key=lambda i: len(blocks[i].text))
+    order = list(range(len(blocks)))
+    if getattr(translator, "sort_by_length", True):
+        order.sort(key=lambda i: len(blocks[i].text))
     translated: list[SubtitleBlock | None] = [None] * len(blocks)
     failed: list[int] = []
     for start in range(0, len(order), batch_size):
@@ -181,6 +184,69 @@ class GoogleTranslator:
             candidate += [""] * (expected - len(candidate))
             return candidate
         return None
+
+
+class GeminiTranslator(_BatchTranslator):
+    """Online translation with the Gemini API (key from env GEMINI_API_KEY)."""
+
+    sort_by_length = False  # an LLM translates better with neighbouring lines as context
+
+    def __init__(self, api_key: str | None = None, model: str | None = None):
+        self.api_key = api_key or os.environ.get("GEMINI_API_KEY", "")
+        if not self.api_key:
+            raise TranslationError("Chưa có GEMINI_API_KEY: đặt biến môi trường rồi khởi động lại server.")
+        primary = model or os.environ.get("GEMINI_MODEL", "gemini-flash-latest")
+        # A model under load answers 503 "high demand" (or hangs) for minutes; the next one in line usually doesn't.
+        fallbacks = os.environ.get("GEMINI_FALLBACK_MODELS", "gemini-flash-lite-latest").split(",")
+        self.models = list(dict.fromkeys([primary] + [m.strip() for m in fallbacks if m.strip()]))
+        self.batch_size = int(os.environ.get("GEMINI_BATCH_SIZE", "60"))
+        self.warnings = []
+
+    def _translate_texts(self, texts: list[str], source_lang: str, target_lang: str) -> list[str]:
+        prompt = (
+            f"Translate each {_lang_name(source_lang)} video subtitle line in this JSON array into natural, "
+            f"spoken {_lang_name(target_lang)}. The lines are consecutive; use them as context. Return a JSON "
+            f"array with exactly {len(texts)} strings, same order, translation only.\n\n"
+            + json.dumps(texts, ensure_ascii=False)
+        )
+        body = json.dumps({
+            "contents": [{"parts": [{"text": prompt}]}],
+            "generationConfig": {
+                "temperature": 0.2,
+                "responseMimeType": "application/json",
+                "responseSchema": {"type": "ARRAY", "items": {"type": "STRING"}},
+            },
+        }).encode("utf-8")
+        errors: list[str] = []
+        for attempt in range(6):
+            if not self.models:
+                break
+            model = self.models[0]
+            req = urllib.request.Request(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                data=body,
+                headers={"Content-Type": "application/json", "x-goog-api-key": self.api_key},
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=60) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                out = json.loads(data["candidates"][0]["content"]["parts"][0]["text"])
+                return [str(x) for x in out] if isinstance(out, list) else []
+            except urllib.error.HTTPError as e:
+                detail = e.read().decode("utf-8", "replace")[:300]
+                if e.code == 404:  # model name unknown to this key: drop it, try the next
+                    self.models.pop(0)
+                    errors.append(f"{model}: 404")
+                    continue
+                if e.code in {400, 401, 403}:  # bad key / request: retrying won't help
+                    raise TranslationError(f"Gemini API lỗi {e.code} ({model}): {detail}") from e
+                errors.append(f"{model}: HTTP {e.code}")  # 429 rate limit or 503 overloaded
+            except (urllib.error.URLError, TimeoutError, KeyError, IndexError, ValueError) as e:
+                errors.append(f"{model}: {e}")
+            self.models.append(self.models.pop(0))  # rotate; a model that answers stays first for later batches
+            if attempt < 5:
+                time.sleep(3 * 2**attempt)  # 3..48s, ~93s total: outlasts a per-minute quota window
+        raise TranslationError("Gemini API không phản hồi: " + "; ".join(errors[-6:]))
 
 
 class EnViT5Translator(_BatchTranslator):

@@ -101,13 +101,20 @@ class FasterWhisperTranscriber:
         audio_path: Path,
         srt_path: Path,
         source_lang: str = "en",
+        # Off for a Demucs vocals track: Silero VAD drops shouted dialogue under loud music/SFX (job 2fbb93bf0aef,
+        # zh battle scene: 0.9s of 246s kept). The track is already silent where nobody speaks.
+        vad_filter: bool = True,
     ) -> list[SubtitleBlock]:
         try:
             from faster_whisper import WhisperModel
         except ImportError as exc:
             raise TranscriptionError("Missing faster-whisper. Install dependencies.") from exc
 
-        blocks, _ = self._run_transcription(WhisperModel, audio_path, {"language": source_lang})
+        kwargs = {"language": source_lang, "vad_filter": vad_filter}
+        if not vad_filter:
+            # Without it, a music stretch looped "I'm sorry." x15 (en job a325c1a90c4a) and made up "词曲 李宗盛" (zh).
+            kwargs["hallucination_silence_threshold"] = 2.0
+        blocks, _ = self._run_transcription(WhisperModel, audio_path, kwargs)
         srt_path.write_text(write_srt(blocks), encoding="utf-8")
         return blocks
 
@@ -122,7 +129,6 @@ class FasterWhisperTranscriber:
             beam_size = int(os.environ.get("WHISPER_BEAM_SIZE", "1"))
             segments, info = model.transcribe(
                 str(audio_path),
-                vad_filter=True,
                 beam_size=beam_size,
                 word_timestamps=True,
                 # Conditioned on the previous window, one window that drops punctuation makes every later one drop

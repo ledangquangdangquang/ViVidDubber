@@ -11,8 +11,9 @@ import soundfile as sf
 
 from . import MODEL_LOAD_LOCK
 
-# htdemucs returns 4 float32 stems per call: a 91-min video in one call is ~7 GB of RAM, a 10-min chunk ~1 GB.
-CHUNK_SEC = 600
+# Peak process RSS on a 20-min video: 10-min chunks 5.4 GB, 2-min chunks 2.2 GB (+9% time). On 14 GB, a
+# long-running server plus 10-min chunks hit the kernel OOM killer, which took the tmux pane down with it.
+CHUNK_SEC = 120
 PAD_SEC = 5  # extra context on each side of a chunk, cut off again, so the seams carry no edge artifacts
 
 
@@ -34,13 +35,14 @@ def separate_background(
     free_vram: Callable[[], bool] | None = None,
     chunk_sec: float = CHUNK_SEC,
     pad_sec: float = PAD_SEC,
+    vocals_path: Path | None = None,
 ) -> str:
-    """Write `audio_path` minus its vocals to `output_path`. The input must be 44.1 kHz stereo (htdemucs's own
+    """Write `audio_path` minus its vocals to `output_path` (and the vocals to `vocals_path`). The input must be 44.1 kHz stereo (htdemucs's own
     format). Returns the device actually used: on a CUDA error, `free_vram` gets one chance to make room for a
     GPU retry, then it falls back to CPU (same policy as FasterWhisperTranscriber)."""
     while True:
         try:
-            _separate(audio_path, output_path, device, chunk_sec, pad_sec)
+            _separate(audio_path, output_path, device, chunk_sec, pad_sec, vocals_path)
             return device
         except Exception as exc:
             if device == "cpu" or not any(m in str(exc).lower() for m in ("cuda", "cublas", "cudnn", "gpu")):
@@ -54,7 +56,11 @@ def separate_background(
         free_vram = None
 
 
-def _separate(audio_path: Path, output_path: Path, device: str, chunk_sec: float, pad_sec: float) -> None:
+def _separate(
+    audio_path: Path, output_path: Path, device: str, chunk_sec: float, pad_sec: float, vocals_path: Path | None,
+) -> None:
+    import contextlib
+
     import torch
 
     separator = _make_separator(device)
@@ -65,7 +71,9 @@ def _separate(audio_path: Path, output_path: Path, device: str, chunk_sec: float
         rate, total = info.samplerate, info.frames
         chunk, pad = int(chunk_sec * rate), int(pad_sec * rate)
         with sf.SoundFile(str(audio_path)) as src, \
-                sf.SoundFile(str(output_path), "w", rate, info.channels, "PCM_16") as dst:
+                sf.SoundFile(str(output_path), "w", rate, info.channels, "PCM_16") as dst, \
+                (sf.SoundFile(str(vocals_path), "w", rate, info.channels, "PCM_16") if vocals_path
+                 else contextlib.nullcontext()) as voc:
             for start in range(0, total, chunk):
                 lo, hi = max(0, start - pad), min(total, start + chunk + pad)
                 src.seek(lo)
@@ -73,8 +81,10 @@ def _separate(audio_path: Path, output_path: Path, device: str, chunk_sec: float
                 wav, stems = separator.separate_tensor(torch.from_numpy(np.ascontiguousarray(mix.T)), rate)
                 # Mix minus vocals, not the sum of the other stems: keeps the background at its original level.
                 background = (wav - stems["vocals"]).cpu().numpy().T
-                keep = background[start - lo:start - lo + min(chunk, total - start)]
-                dst.write(np.clip(keep, -1.0, 1.0))  # mix - vocals can overshoot the PCM_16 range
+                keep = slice(start - lo, start - lo + min(chunk, total - start))
+                dst.write(np.clip(background[keep], -1.0, 1.0))  # mix - vocals can overshoot the PCM_16 range
+                if voc is not None:
+                    voc.write(np.clip(stems["vocals"].cpu().numpy().T[keep], -1.0, 1.0))
         if device == "cuda":
             print(f"[Demucs] peak VRAM {torch.cuda.max_memory_allocated() / 2**20:.0f} MiB")
     finally:

@@ -13,6 +13,7 @@ import urllib.parse
 import urllib.request
 
 from .subtitle import cut_blocks, parse_srt, write_srt
+from .title_bar import render_title_bar
 
 
 class MediaToolError(RuntimeError):
@@ -90,11 +91,20 @@ def resolve_video_urls(url: str) -> list[tuple[str, str, str]]:
     return [(url, info.get("title") or "Untitled", _channel(info))]
 
 
-def download_video(url: str, job_dir: Path, preferred_height: int = 1080, sub_lang: str = "") -> tuple[Path, str, str]:
+SPONSOR_PPS = [
+    {"key": "SponsorBlock", "categories": ["sponsor"]},
+    {"key": "ModifyChapters", "remove_sponsor_segments": ["sponsor"]},
+]
+
+
+def download_video(url: str, job_dir: Path, preferred_height: int = 1080, sub_lang: str = "",
+                   skip_sponsors: bool = False) -> tuple[Path, str, str]:
     """Download a single YouTube video via yt-dlp. Returns (input_path, title, channel).
 
     With `sub_lang`, the uploader's own subtitles in that language (never YouTube's auto captions: no
-    punctuation, worse than Whisper) are saved next to it as `yt_sub.<lang>.srt` when the video has them."""
+    punctuation, worse than Whisper) are saved next to it as `yt_sub.<lang>.srt` when the video has them.
+    `skip_sponsors` cuts the SponsorBlock "sponsor" segments out of the file (YouTube only; external
+    subtitles are not cut, so the caller must not ask for both)."""
     import yt_dlp
 
     url = canonical_url(url)  # also fixes jobs queued with a /zh-Hans/ or m.bilibili.com link
@@ -114,6 +124,7 @@ def download_video(url: str, job_dir: Path, preferred_height: int = 1080, sub_la
         "sleep_interval": 5,
         "max_sleep_interval": 15,
         **_ydl_common_opts(),
+        "postprocessors": list(SPONSOR_PPS) if skip_sponsors else [],
     }
     if sub_lang:
         ydl_opts.update(
@@ -121,18 +132,24 @@ def download_video(url: str, job_dir: Path, preferred_height: int = 1080, sub_la
             subtitleslangs=[f"{sub_lang}.*"],  # en, en-US, en-GB, ...
             # Own name: an `input.en.srt` would sort before input.mp4 in the glob below.
             outtmpl={"default": ydl_opts["outtmpl"], "subtitle": str(job_dir / "yt_sub.%(ext)s")},
-            postprocessors=[{"key": "FFmpegSubtitlesConvertor", "format": "srt"}],
         )
+        ydl_opts["postprocessors"].append({"key": "FFmpegSubtitlesConvertor", "format": "srt"})
     for attempt in range(4):
         try:
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:
                 info = ydl.extract_info(url, download=True)
             break
         except yt_dlp.utils.DownloadError as exc:
+            if "SponsorBlock" in str(exc) and skip_sponsors:
+                # SponsorBlock API down: keep the sponsor rather than lose the job (the file is already
+                # downloaded, so the retry only reruns the postprocessors).
+                ydl_opts["postprocessors"] = [p for p in ydl_opts["postprocessors"] if p not in SPONSOR_PPS]
+                skip_sponsors = False
+                continue
             if ydl_opts.get("writesubtitles") and any(m in str(exc) for m in ("subtitles", "Postprocessing")):
                 # A failed subtitle fetch (429 is common) or SRT conversion aborts the whole download:
                 # go on without, Whisper covers it.
-                ydl_opts.update(writesubtitles=False, postprocessors=[])
+                ydl_opts.update(writesubtitles=False, postprocessors=[p for p in ydl_opts["postprocessors"] if p in SPONSOR_PPS])
                 continue
             # YouTube now and then answers 403 for a stream URL; a fresh extraction gets a working one.
             if "403" not in str(exc) or attempt >= 2:
@@ -332,11 +349,12 @@ def _title_filter(title_file: Path, text: str, y_centre: int) -> str:
 def burn_subtitles(video_path: Path, srt_path: Path | None, output_path: Path, font_size: int = 22, keep_audio: bool = True, flip: bool = False,
                    cover: float = 0.0, credit: str = "", credit_pos: str = "tl", credit_style: str = "outline",
                    credit_font: str = "sans", credit_opacity: float = 1.0, vertical: bool = False, vertical_crop: bool = False,
-                   title_top: str = "", title_bottom: str = "") -> Path:
+                   title_top: str = "", title_bottom: str = "", title_bar: str = "") -> Path:
     """Burn subtitles / flip / blur / credit into the picture. `srt_path=None` skips the subtitles
     filter so a flip-only or credit-only job needs no SRT and no transcription. `vertical` puts the picture
     (subs and credit included) in a 9:16 frame with `title_top` / `title_bottom` in the bands around it: whole, on
-    a blurred copy of itself, or with `vertical_crop` cut to 4:5 so it fills the space between the bands."""
+    a blurred copy of itself, or with `vertical_crop` cut to 4:5 so it fills the space between the bands.
+    `title_bar` overlays that text in the film-strip bar of `pipeline/title_bar.py` on top of the picture (not with `vertical`)."""
     require_tool("ffmpeg")
     output_path.parent.mkdir(parents=True, exist_ok=True)
     font_size = max(8, min(72, font_size))
@@ -350,6 +368,9 @@ def burn_subtitles(video_path: Path, srt_path: Path | None, output_path: Path, f
     vf = ("hflip," if flip else "")
     if cover > 0:
         vf += f"split[v][b];[b]crop=iw:ih*{cover:.2f}:0:ih*{1 - cover:.2f},gblur=sigma=40[bl];[v][bl]overlay=0:H-h,"
+    if title_bar.strip() and not vertical:
+        png = render_title_bar(title_bar.strip(), *_display_size(video_path), output_path.parent / "title_bar.png")
+        vf = (vf or "null,").rstrip(",") + f"[tbv];movie={_filter_path(png)}[tbi];[tbv][tbi]overlay=0:0,"
     if vertical and vertical_crop:
         vf += f"crop='min(iw,ih*4/5)':'min(ih,iw*5/4)',scale={VERTICAL_W}:{VERTICAL_PIC_H},setsar=1,"
         pic_h = VERTICAL_PIC_H

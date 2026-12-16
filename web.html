@@ -15,39 +15,42 @@
     try { saved = localStorage.getItem('theme'); } catch (_) { /* storage blocked: fall back to OS */ }
     const light = saved ? saved === 'light' : matchMedia('(prefers-color-scheme: light)').matches;
     document.documentElement.dataset.theme = light ? 'light' : 'dark';
-    try { if (localStorage.getItem('palette') === 'catppuccin') document.documentElement.dataset.palette = 'catppuccin'; } catch (_) { /* default palette */ }
+    try { const p = localStorage.getItem('palette'); if (p === 'catppuccin' || p === 'matcha') document.documentElement.dataset.palette = p; } catch (_) { /* default palette */ }
     let savedLang = null;
     try { savedLang = localStorage.getItem('lang'); } catch (_) { /* default below */ }
     document.documentElement.lang = savedLang === 'vi' ? 'vi' : 'en';  // UI language, English by default
   })();
 </script>
 <style>
-/* Hallmark · genre: atmospheric · macrostructure: Workbench (queue-first, settings in a side sheet) · theme: Terminal (custom, tokens.css)
+/* Hallmark · genre: modern tool · macrostructure: Workbench (status filters | queue | preview + details; settings in a side sheet)
+ * look: Linear / Raycast (garden-skills recipe `linear`; tokens in tokens.css) — hairlines over shadows, modest radius,
+ *   one indigo accent, status shown as small state icons, rows in one panel instead of separate cards
  * audience: one technical user running local batch jobs · use: queue videos for VI dubbing, watch progress, grab outputs · tone: technical
- * nav: N8 terminal command (+ sun/moon theme toggle) · footer: vim-style status line · enrichment: none
- * type: 18px floor on every text size (user requirement), 20px for the prompt / titles
- * i18n: EN (default) / VI switch next to the theme toggle; strings in the I18N table, data-i18n on markup
- * themes: dark (default / OS) + light, data-theme on <html>, choice kept in localStorage
- * pre-emit critique: P4 H4 E4 S5 R4 V5 · tokens: pass (48) · chrome: pass (47) · italic headers: none (38a)
+ * type: Inter, 18px floor on every text size (user requirement); hierarchy from weight and colour
+ * i18n: EN (default) / VI switch; strings in the I18N table (lowercase), headings sentence-cased with ::first-letter
+ * themes: dark (default / OS) + light × palettes default / catppuccin / matcha, data-theme + data-palette on <html>
+ * design refs read: garden web-design-engineer, tastemaker, Jakub Krehel better-ui/-typography/-layout, Emil Kowalski
+ *   emil-design-eng/apple-design, Owl-Listener critique skills (2026-12-07)
  */
 [hidden] { display: none !important; }
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; overflow-x: clip; }
+html { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; scrollbar-color: var(--color-rule-2) transparent; }
 body {
   padding-block-end: var(--status-h);
   background: var(--color-paper);
   color: var(--color-ink);
-  font-family: var(--font-mono);
+  font-family: var(--font-body);
   font-size: var(--text-base);
-  line-height: 1.55;
-  font-variant-ligatures: none;
+  line-height: 1.5;
 }
 button, input, select { font: inherit; color: inherit; }
-:focus-visible { outline: 1px solid var(--color-focus); outline-offset: 2px; }
-::selection { background: var(--color-accent); color: var(--color-accent-ink); }
+:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+::selection { background: var(--color-accent-fill); color: var(--color-accent-ink); }
 a { color: var(--color-accent); }
+kbd { display: inline-grid; place-items: center; min-width: 1.6em; padding: 0 0.35em; border: var(--rule-hair) solid var(--color-rule-2); border-radius: var(--radius-inner); color: inherit; font: inherit; line-height: 1.35; }
 
-/* ---- N8 prompt bar ---- */
+/* ---- title bar ---- */
 .bar {
   position: sticky;
   top: 0;
@@ -59,69 +62,79 @@ a { color: var(--color-accent); }
   height: var(--bar-h);
   padding-inline: var(--page-gutter);
   border-block-end: var(--rule-hair) solid var(--color-rule);
-  background: var(--color-paper);
+  background: color-mix(in srgb, var(--color-paper) 80%, transparent);
+  backdrop-filter: blur(16px) saturate(1.4);
 }
-.prompt { margin: 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--text-lg); font-weight: 400; }
-.prompt .sigil { color: var(--color-accent); }
-.prompt .cmd { font-weight: 700; }
-.prompt .arg { color: var(--color-muted); }
+.brand { display: flex; align-items: center; gap: 0.625rem; margin: 0; min-width: 0; font-size: var(--text-base); font-weight: 400; white-space: nowrap; }
+.brand-mark { flex: none; width: 1.75rem; height: 1.75rem; }
+.brand-mark rect { fill: var(--color-accent-fill); }
+.brand-mark path { fill: var(--color-accent-ink); }
+.brand-name { font-weight: 600; letter-spacing: -0.02em; }
+.brand-tag { overflow: hidden; text-overflow: ellipsis; color: var(--color-muted); }
+.brand-tag::before { content: "/"; margin-inline-end: 0.625rem; color: var(--color-rule-2); }
 
-/* ---- buttons: bracketed text, no fills except the one primary ---- */
+/* ---- buttons: hairline secondary, one filled primary ---- */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 1ch;
+  gap: 0.6ch;
   height: var(--control-h);
-  padding-inline: 1.5ch;
+  padding-inline: 0.875rem;
   border: var(--rule-hair) solid var(--color-rule-2);
   border-radius: var(--radius);
-  background: transparent;
+  background: var(--color-paper-2);
   color: var(--color-ink);
+  font-weight: 500;
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color var(--dur-short) var(--ease-out), border-color var(--dur-short) var(--ease-out), color var(--dur-short) var(--ease-out);
+  transition: background-color var(--dur-short) var(--ease-out), border-color var(--dur-short) var(--ease-out), color var(--dur-short) var(--ease-out), transform var(--dur-short) var(--ease-out);
+  -webkit-tap-highlight-color: transparent;
 }
-.btn:hover { border-color: var(--color-accent); color: var(--color-accent); }
-.btn:active { background: var(--color-paper-3); }
+@media (hover: hover) { .btn:hover { background: var(--color-paper-3); } }
+.btn:active { transform: scale(0.97); }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-.btn-primary { border-color: var(--color-accent); background: var(--color-accent); color: var(--color-accent-ink); font-weight: 700; }
-.btn-primary:hover { background: var(--color-focus); border-color: var(--color-focus); color: var(--color-accent-ink); }
-.btn kbd { color: inherit; font: inherit; opacity: 0.7; }
-.bar-actions { display: flex; align-items: center; gap: var(--space-xs); flex: none; }
-.theme-toggle { width: var(--control-h); padding: 0; }
-.lang-toggle { display: flex; height: var(--control-h); border: var(--rule-hair) solid var(--color-rule-2); border-radius: var(--radius); }
+.btn-primary { border-color: transparent; background: var(--color-accent-fill); color: var(--color-accent-ink); box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12), var(--shadow-low); }
+@media (hover: hover) { .btn-primary:hover { background: color-mix(in srgb, var(--color-accent-fill) 88%, white); } }
+.btn-primary kbd { border-color: rgb(255 255 255 / 0.3); }
+.bar-actions { display: flex; align-items: center; gap: var(--space-2xs); flex: none; }
+.theme-toggle { width: var(--control-h); padding: 0; border-color: transparent; background: transparent; color: var(--color-muted); }
+@media (hover: hover) { .theme-toggle:hover { background: var(--color-fill); color: var(--color-ink); } }
+.theme-toggle svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+:root[data-theme="dark"] .theme-toggle .moon, :root[data-theme="light"] .theme-toggle .sun { display: none; }
+.palette-toggle[aria-pressed="true"] { background: var(--color-accent-soft); color: var(--color-accent); }
+.lang-toggle { display: flex; gap: 2px; height: var(--control-h); margin-inline-end: var(--space-2xs); padding: 2px; border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius); background: var(--color-paper-2); }
 .lang-toggle button {
-  padding-inline: 1ch;
+  padding-inline: 0.625rem;
   border: 0;
+  border-radius: var(--radius-inner);
   background: transparent;
   color: var(--color-muted);
   cursor: pointer;
   transition: color var(--dur-short) var(--ease-out), background-color var(--dur-short) var(--ease-out);
 }
-.lang-toggle button + button { border-inline-start: var(--rule-hair) solid var(--color-rule-2); }
-.lang-toggle button:hover { color: var(--color-ink); }
-.lang-toggle button[aria-pressed="true"] { background: var(--color-paper-3); color: var(--color-accent); font-weight: 700; }
-.theme-toggle svg { width: 1.375rem; height: 1.375rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-:root[data-theme="dark"] .theme-toggle .moon, :root[data-theme="light"] .theme-toggle .sun { display: none; }
-#paletteToggle[aria-pressed="true"] { color: var(--color-accent); border-color: var(--color-accent); }
+@media (hover: hover) { .lang-toggle button:hover { color: var(--color-ink); } }
+.lang-toggle button[aria-pressed="true"] { background: var(--color-paper-3); color: var(--color-ink); font-weight: 500; }
 .btn[data-state="loading"]::before { content: "⠋"; animation: spin-dots 800ms steps(1) infinite; }
 .ctl-btn {
   height: var(--control-h-sm);
-  padding-inline: 0.5ch;
+  padding-inline: 0.5rem;
   border: 0;
+  border-radius: var(--radius-inner);
   background: transparent;
   color: var(--color-muted);
   font-size: var(--text-sm);
   cursor: pointer;
-  transition: color var(--dur-short) var(--ease-out);
+  transition: color var(--dur-short) var(--ease-out), background-color var(--dur-short) var(--ease-out);
 }
-.ctl-btn:hover { color: var(--color-ink); }
-.ctl-cancel:hover { color: var(--color-error); }
+@media (hover: hover) {
+  .ctl-btn:hover { background: var(--color-fill); color: var(--color-ink); }
+  .ctl-cancel:hover { color: var(--color-error); }
+}
 .ctl-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
-/* ---- main: queue + preview ---- */
+/* ---- main: filters | queue | preview ---- */
 .main {
   display: grid;
   gap: var(--space-lg);
@@ -131,110 +144,156 @@ a { color: var(--color-accent); }
 .pane-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.5ch 2ch;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+  min-height: var(--control-h);
   margin-block-end: var(--space-sm);
   color: var(--color-muted);
   font-size: var(--text-sm);
 }
-.pane-head h2 { margin: 0; color: var(--color-ink); font-size: var(--text-sm); font-weight: 700; }
-.pane-head h2::before { content: "## "; color: var(--color-accent); }
-.queue-summary { margin: 0; }
-.pane-head .btn { margin-inline-start: auto; height: var(--control-h-sm); font-size: var(--text-sm); }
-.pane-head .btn:not([hidden]) ~ .btn { margin-inline-start: 0; }  /* only the first visible button pushes right */
+.pane-head h2 { margin: 0; color: var(--color-ink); font-size: var(--text-lg); font-weight: 600; letter-spacing: -0.015em; }
+.queue-count { color: var(--color-muted); font-variant-numeric: tabular-nums; }
+/* the status filters already show these counts; the summary stays for screen readers (aria-live) */
+.queue-summary { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.pane-actions { display: flex; flex-wrap: wrap; flex-basis: 100%; gap: var(--space-xs); }
+.pane-actions:not(:has(> :not([hidden]))) { display: none; }
+.pane-actions .btn, .details-head .btn { height: var(--control-h-sm); padding-inline: 0.625rem; }
 
-.queue-list { display: grid; border-block-start: var(--rule-hair) dashed var(--color-rule-2); }
+/* status filters (left column): state icon · label · count */
+.filters { display: grid; gap: 2px; }
+.filters button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.625rem;
+  height: var(--control-h);
+  padding-inline: 0.625rem;
+  border: 0;
+  border-radius: var(--radius-inner);
+  background: transparent;
+  color: var(--color-ink-2);
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--dur-short) var(--ease-out), color var(--dur-short) var(--ease-out);
+}
+@media (hover: hover) { .filters button:hover:not(:disabled) { background: var(--color-fill); color: var(--color-ink); } }
+.filters button[aria-pressed="true"] { background: var(--color-paper-3); color: var(--color-ink); font-weight: 500; }
+.filters button:disabled { opacity: 0.45; cursor: default; }
+.filters .count { color: var(--color-muted); font-variant-numeric: tabular-nums; }
+
+/* state icons, Linear-style: ring = waiting, half = running, filled + ✓ = done, filled + × = failed */
+:is(.filters button, .status-chip)::before {
+  content: "";
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 0.875rem;
+  height: 0.875rem;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  color: var(--state, var(--color-muted));
+  font-size: 0.625rem;  /* glyph inside a 14px icon, not text */
+  font-weight: 800;
+  line-height: 1;
+}
+.filters [data-filter="all"]::before { border-style: dashed; }
+:is(.filters [data-filter="running"], .status-chip[data-state="running"]) { --state: var(--color-warn); }
+:is(.filters [data-filter="running"], .status-chip[data-state="running"])::before { background: conic-gradient(currentColor 0 50%, transparent 0); }
+.status-chip[data-state="paused"] { --state: var(--color-info); }
+.status-chip[data-state="paused"]::before { background: linear-gradient(90deg, transparent 30%, currentColor 30% 42%, transparent 42% 58%, currentColor 58% 70%, transparent 70%); }
+:is(.filters [data-filter="done"], .status-chip[data-state="done"]) { --state: var(--color-accent-fill); }
+:is(.filters [data-filter="error"], .status-chip[data-state="error"]) { --state: var(--color-error); }
+:is(.filters [data-filter="done"], .status-chip[data-state="done"], .filters [data-filter="error"], .status-chip[data-state="error"])::before { background: currentColor; }
+:is(.filters [data-filter="done"], .status-chip[data-state="done"])::before { content: "✓"; color: var(--state); -webkit-text-fill-color: var(--color-paper); }
+:is(.filters [data-filter="error"], .status-chip[data-state="error"])::before { content: "×"; color: var(--state); -webkit-text-fill-color: var(--color-paper); }
+
+/* ---- queue: one panel, rows split by hairlines ---- */
+.queue-list { display: grid; overflow: hidden; border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-container); background: var(--color-paper-2); }
 .queue-list:empty { display: none; }
 .queue-item {
   display: grid;
   gap: var(--space-2xs);
-  padding: var(--space-sm) 0 var(--space-sm) 2ch;
-  border-block-end: var(--rule-hair) dashed var(--color-rule-2);
-  position: relative;
+  padding: var(--space-sm) var(--space-md);
+  cursor: pointer;
+  transition: background-color var(--dur-short) var(--ease-out);
 }
-.queue-item::before { content: "·"; position: absolute; inset-inline-start: 0.5ch; top: var(--space-sm); color: var(--color-rule-2); }
-.queue-item[data-state="running"]::before { content: ">"; color: var(--color-accent); }
-.queue-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2ch; align-items: start; }
+.queue-item:not([hidden]) ~ .queue-item { border-block-start: var(--rule-hair) solid var(--color-rule); }
+@media (hover: hover) { .queue-item:hover { background: color-mix(in srgb, var(--color-paper-3) 60%, transparent); } }
+.queue-item[data-selected="true"] { background: var(--color-paper-3); }
+.queue-item:focus-visible { outline-offset: -2px; }
+.queue-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-md); align-items: center; }
 .queue-title { min-width: 0; }
-.q-name { display: block; font-weight: 700; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.q-meta { display: block; color: var(--color-muted); font-size: var(--text-sm); }
+.q-name { display: block; font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.q-meta { display: block; color: var(--color-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 .q-meta:empty { display: none; }
-.queue-actions { display: flex; align-items: center; gap: 0.5ch; }
-.status-chip { color: var(--color-muted); font-size: var(--text-sm); white-space: nowrap; }
-.status-chip::before { content: "["; } .status-chip::after { content: "]"; }
-.status-chip[data-state="running"] { color: var(--color-accent); }
-.status-chip[data-state="queued"] { color: var(--color-info); }
-.status-chip[data-state="paused"] { color: var(--color-warn); }
-.status-chip[data-state="done"] { color: var(--color-accent); }
-.status-chip[data-state="error"] { color: var(--color-error); }
+.queue-actions { display: flex; align-items: center; gap: 2px; }
+.queue-actions .status-chip { margin-inline-end: var(--space-xs); }
+.status-chip { display: inline-flex; align-items: center; gap: 0.5ch; color: var(--color-ink-2); font-size: var(--text-sm); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
-/* progress: text bar of block glyphs, filled part in accent */
-.progress-track { overflow: hidden; color: var(--color-rule-2); font-size: var(--text-sm); line-height: 1.2; white-space: pre; }
-.progress-bar { color: var(--color-accent); }
+/* progress: JS sets --pct on the track */
+.progress-track { height: 0.25rem; margin-block: var(--space-2xs); overflow: hidden; border-radius: 2px; background: var(--color-rule); }
+.progress-track::before { content: ""; display: block; width: var(--pct, 0%); height: 100%; border-radius: inherit; background: var(--color-accent-fill); transition: width var(--dur-medium) var(--ease-out); }
 .queue-item:is([data-state="done"], [data-state="error"], [data-state="queued"]) .progress-track { display: none; }
-.jobline { margin: 0; color: var(--color-ink-2); font-size: var(--text-sm); }
+.export-progress { margin-block-end: var(--space-sm); }
+/* a term with a hover explanation (title) gets a dotted underline */
+:is(label, summary, .group-title, .check > span)[data-i18n-attr^="title:tip_"] {
+  text-decoration: underline dotted var(--color-muted); text-underline-offset: 0.25em; cursor: help;
+}
+.export-line { margin: 0; color: var(--color-muted); font-size: var(--text-sm); }
+.jobline { margin: 0; color: var(--color-muted); font-size: var(--text-sm); }
 .queue-item:is([data-state="done"], [data-state="error"]) .jobline { display: none; }
 .error, .warning { margin: 0; color: var(--color-error); font-size: var(--text-sm); white-space: pre-wrap; }
-.error:not(:empty)::before { content: "err: "; font-weight: 700; }
 .warning { color: var(--color-warn); }
 .error:empty, .warning:empty { display: none; }
-.outputs { display: flex; flex-wrap: wrap; gap: 0 2ch; font-size: var(--text-sm); }
+.outputs { display: flex; flex-wrap: wrap; gap: var(--space-xs); margin-block-start: var(--space-2xs); font-size: var(--text-sm); }
 .outputs:empty { display: none; }
-.download { color: var(--color-ink-2); text-decoration: none; }
-.download::before { content: "↓ "; color: var(--color-muted); }
-.download:hover { color: var(--color-accent); text-decoration: underline; text-underline-offset: 3px; }
-.download[data-primary="true"] { order: -1; color: var(--color-accent); font-weight: 700; }
-.export { order: -1; font: inherit; color: var(--color-ink-2); background: none; border: 0; padding: 0; cursor: pointer; }
-.export:hover { color: var(--color-accent); text-decoration: underline; text-underline-offset: 3px; }
+.download, .export { display: inline-flex; align-items: center; gap: 0.5ch; height: var(--control-h-sm); padding-inline: 0.625rem; border: var(--rule-hair) solid var(--color-rule-2); border-radius: var(--radius-inner); background: transparent; color: var(--color-ink-2); font: inherit; text-decoration: none; cursor: pointer; transition: background-color var(--dur-short) var(--ease-out), color var(--dur-short) var(--ease-out); }
+.download::before { content: "↓"; color: var(--color-muted); }
+.download[data-primary="true"] { order: -1; color: var(--color-ink); font-weight: 500; }
+.download[data-primary="true"]::before { color: var(--color-accent); }
+.export { order: -1; }
+@media (hover: hover) { :is(.download, .export):hover { background: var(--color-fill); color: var(--color-ink); } }
 
-.empty { margin: 0; padding: var(--space-lg) 0; color: var(--color-muted); }
-.empty kbd { color: var(--color-accent); font: inherit; }
+.empty { margin: 0; padding: var(--space-2xl) var(--space-lg); border: var(--rule-hair) dashed var(--color-rule-2); border-radius: var(--radius-container); color: var(--color-muted); text-align: center; }
+.empty kbd { color: var(--color-ink); }
 
 .preview video {
   display: block;
   width: 100%;
   max-height: 60svh;
   border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-container);
   background: var(--color-video);
   aspect-ratio: 16 / 9;
 }
-.preview .note { margin: var(--space-xs) 0 0; color: var(--color-muted); font-size: var(--text-sm); overflow-wrap: anywhere; }
-.preview .note::before { content: "# "; color: var(--color-rule-2); }
+.preview .note { margin: var(--space-xs) 0 0; color: var(--color-muted); font-size: var(--text-sm); overflow-wrap: anywhere; text-wrap: pretty; }
 .preview { scroll-margin-top: calc(var(--bar-h) + var(--space-sm)); }
 
-/* rows are clickable: a click pins that job in the preview + details pane */
-.queue-item { cursor: pointer; }
-.queue-item:hover { background: var(--color-paper-2); }
-.queue-item[data-selected="true"] { background: var(--color-paper-2); box-shadow: inset 2px 0 0 var(--color-accent); }
-.queue-item:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
-
 /* ---- job details (under the preview) ---- */
-.details { display: grid; gap: var(--space-md); margin-block-start: var(--space-md); padding-block-start: var(--space-sm); border-block-start: var(--rule-hair) dashed var(--color-rule-2); }
-.details-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 2ch; align-items: start; }
-.details-head h3 { margin: 0; font-size: inherit; font-weight: 700; overflow-wrap: anywhere; }
-.details-head .btn { height: var(--control-h-sm); font-size: var(--text-sm); }
+.details { display: grid; gap: var(--space-md); margin-block-start: var(--space-md); padding: var(--space-md) var(--space-lg); border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-container); background: var(--color-paper-2); }
+.details-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--space-md); align-items: start; }
+.details-head h3 { margin: 0; font-size: var(--text-lg); font-weight: 600; letter-spacing: -0.015em; line-height: 1.3; overflow-wrap: anywhere; text-wrap: pretty; }
 .details-head .q-meta { grid-column: 1 / -1; }
-.details h4 { margin: 0 0 var(--space-2xs); color: var(--color-ink-2); font-size: var(--text-sm); font-weight: 700; }
-.details h4::before { content: "## "; color: var(--color-accent); }
-.ledger { margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); }
-.ledger li { display: grid; grid-template-columns: 2ch minmax(0, 1fr) auto; gap: 0 1ch; }
-.ledger li::before { content: "·"; color: var(--color-rule-2); }
+.details h4 { margin: 0 0 var(--space-2xs); color: var(--color-muted); font-size: var(--text-sm); font-weight: 500; }
+.ledger { margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.ledger li { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr) auto; gap: 0 0.5ch; }
+.ledger li::before { content: "○"; color: var(--color-rule-2); }
 .ledger [data-mark="done"]::before { content: "✓"; color: var(--color-accent); }
-.ledger [data-mark="now"] { font-weight: 700; }
-.ledger [data-mark="now"]::before { content: ">"; color: var(--color-accent); }
-.ledger :is([data-mark="paused"], [data-mark="review"])::before { content: "‖"; color: var(--color-warn); }
+.ledger [data-mark="now"] { font-weight: 500; }
+.ledger [data-mark="now"]::before { content: "◐"; color: var(--color-warn); }
+.ledger :is([data-mark="paused"], [data-mark="review"])::before { content: "‖"; color: var(--color-info); }
 .ledger [data-mark="failed"]::before { content: "×"; color: var(--color-error); }
 .ledger [data-mark="todo"] { color: var(--color-muted); }
-.ledger .val { text-align: end; font-variant-numeric: tabular-nums; color: var(--color-ink-2); }
-.ledger [data-mark="now"] .val { color: var(--color-accent); }
-.ledger :is([data-mark="paused"], [data-mark="review"]) .val { color: var(--color-warn); }
+.ledger .val { text-align: end; color: var(--color-ink-2); }
+.ledger [data-mark="now"] .val { color: var(--color-warn); }
+.ledger :is([data-mark="paused"], [data-mark="review"]) .val { color: var(--color-info); }
 .ledger [data-mark="failed"] .val { color: var(--color-error); }
-.ledger .total { margin-block-start: var(--space-2xs); padding-block-start: var(--space-2xs); border-block-start: var(--rule-hair) dashed var(--color-rule-2); font-weight: 700; }
+.ledger .total { margin-block-start: var(--space-2xs); padding-block-start: var(--space-2xs); border-block-start: var(--rule-hair) solid var(--color-rule); font-weight: 600; }
 .ledger .total::before { content: ""; }
 .files { display: grid; font-size: var(--text-sm); }
 .files .file { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 2ch; }
 .files .file .note { margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0 2ch; margin: 0; font-size: var(--text-sm); }
+.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.125rem 2ch; margin: 0; font-size: var(--text-sm); }
 .kv dt { color: var(--color-muted); }
 .kv dd { margin: 0; overflow-wrap: anywhere; }
 
@@ -249,18 +308,20 @@ a { color: var(--color-accent); }
   height: var(--status-h);
   padding-inline: var(--page-gutter);
   border-block-start: var(--rule-hair) solid var(--color-rule);
-  background: var(--color-paper-2);
+  background: color-mix(in srgb, var(--color-paper) 80%, transparent);
+  backdrop-filter: blur(16px) saturate(1.4);
   color: var(--color-muted);
   font-size: var(--text-xs);
   white-space: nowrap;
 }
-.server-state { color: var(--color-accent-ink); background: var(--color-accent); padding-inline: 1ch; font-weight: 700; }
-.server-state[data-state="running"] { background: var(--color-warn); }
-.server-state[data-state="error"] { background: var(--color-error); }
+.server-state { display: inline-flex; align-items: center; gap: 0.5ch; color: var(--color-accent); font-weight: 500; text-transform: lowercase; }
+.server-state::before { content: ""; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 22%, transparent); }
+.server-state[data-state="running"] { color: var(--color-warn); }
+.server-state[data-state="error"] { color: var(--color-error); }
 .config-note { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .statusline .jobline { margin-inline-start: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--color-ink-2); font-size: var(--text-xs); }
 
-/* ---- add-video sheet (native <dialog>) ---- */
+/* ---- side sheets (native <dialog>) ---- */
 .sheet {
   width: min(var(--sheet-w), 100vw);
   max-width: 100vw;
@@ -270,25 +331,27 @@ a { color: var(--color-accent); }
   padding: 0;
   border: 0;
   border-inline-start: var(--rule-hair) solid var(--color-rule-2);
-  background: var(--color-paper-2);
+  background: var(--color-surface);
   color: var(--color-ink);
+  box-shadow: var(--shadow-high);
 }
 .sheet[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; animation: sheet-in var(--dur-medium) var(--ease-out); }
 .sheet::backdrop { background: var(--color-backdrop); }
 .sheet form { display: contents; }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 2ch; height: var(--bar-h); padding-inline: var(--space-lg); border-block-end: var(--rule-hair) solid var(--color-rule); }
-.sheet-head h2 { margin: 0; font-size: var(--text-lg); font-weight: 700; }
-.sheet-head h2::before { content: "> "; color: var(--color-accent); }
-.sheet-body { overflow-y: auto; padding: var(--space-md) var(--space-lg) var(--space-lg); scrollbar-width: thin; scrollbar-color: var(--color-rule-2) transparent; }
+.sheet-head h2 { margin: 0; font-size: var(--text-lg); font-weight: 600; letter-spacing: -0.015em; }
+.sheet-head .ctl-btn { border: var(--rule-hair) solid var(--color-rule-2); }
+/* sentence case for headings and labels; the strings stay lowercase in I18N */
+:is(.pane-head h2, .sheet-head h2, .details h4, .group-title, .field > label, .filters button > span:first-child)::first-letter { text-transform: uppercase; }
+.sheet-body { overflow-y: auto; overscroll-behavior: contain; padding: var(--space-xs) var(--space-lg) var(--space-lg); scrollbar-width: thin; scrollbar-color: var(--color-rule-2) transparent; }
 .sheet-foot { display: grid; gap: var(--space-xs); padding: var(--space-md) var(--space-lg); border-block-start: var(--rule-hair) solid var(--color-rule); }
-.sheet-foot .btn { width: 100%; height: 3.25rem; }
+.sheet-foot .btn { width: 100%; height: 3rem; }
 
-.group { display: grid; gap: var(--space-md); padding-block: var(--space-md); }
-.group + .group { border-block-start: var(--rule-hair) dashed var(--color-rule-2); }
-.group-title { margin: 0; color: var(--color-muted); font-size: var(--text-sm); font-weight: 400; }
-.group-title::before { content: "# "; color: var(--color-accent); }
+.group { display: grid; gap: var(--space-md); padding-block: var(--space-lg); }
+.group + .group { border-block-start: var(--rule-hair) solid var(--color-rule); }
+.group-title { margin: 0; color: var(--color-ink); font-size: var(--text-sm); font-weight: 600; }
 .row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-md); }
-.field { display: grid; gap: var(--space-2xs); min-width: 0; }
+.field { display: grid; gap: 0.375rem; min-width: 0; }
 .field > label { color: var(--color-ink-2); font-size: var(--text-sm); }
 .field-help { color: var(--color-muted); font-size: var(--text-xs); }
 .field-help:empty { display: none; }
@@ -301,75 +364,85 @@ select, .text-input {
   width: 100%;
   min-width: 0;
   height: var(--control-h);
-  padding-inline: 1ch;
+  padding-inline: 0.75rem;
   border: var(--rule-hair) solid var(--color-rule-2);
   border-radius: var(--radius);
-  background: var(--color-paper);
-  transition: border-color var(--dur-short) var(--ease-out);
+  background: var(--color-paper-2);
+  transition: border-color var(--dur-short) var(--ease-out), box-shadow var(--dur-short) var(--ease-out);
 }
 select { cursor: pointer; }
-select:hover, .text-input:hover { border-color: var(--color-muted); }
-select:focus-visible, .text-input:focus-visible { border-color: var(--color-accent); outline: 0; }
+@media (hover: hover) { select:hover, .text-input:hover { border-color: color-mix(in srgb, var(--color-ink) 28%, transparent); } }
+select:focus-visible, .text-input:focus-visible { border-color: var(--color-accent-fill); outline: 0; box-shadow: 0 0 0 3px var(--color-accent-soft); }
 select:disabled { opacity: 0.5; cursor: not-allowed; }
-.text-input::placeholder { color: var(--color-rule-2); }
+.text-input::placeholder { color: var(--color-muted); opacity: 0.7; }
 .text-input:user-invalid { border-color: var(--color-error); }
 textarea.text-input { height: auto; padding-block: 0.5lh; font: inherit; resize: vertical; }
 input[type="file"] { width: 100%; max-width: 100%; color: var(--color-muted); font-size: var(--text-sm); }
-input[type="file"]::file-selector-button { margin-inline-end: 1ch; padding: 0.25rem 1ch; border: var(--rule-hair) solid var(--color-rule-2); border-radius: var(--radius); background: transparent; color: var(--color-ink); font: inherit; cursor: pointer; }
+input[type="file"]::file-selector-button { margin-inline-end: 1ch; padding: 0.25rem 0.75rem; border: var(--rule-hair) solid var(--color-rule-2); border-radius: var(--radius-inner); background: var(--color-paper-2); color: var(--color-ink); font: inherit; cursor: pointer; }
 
-/* source switch: tabs written as flags */
-.tabs { display: flex; gap: 2ch; }
-.tabs label { position: relative; color: var(--color-muted); cursor: pointer; transition: color var(--dur-short) var(--ease-out); }
-.tabs label::before { content: "--"; }
-.tabs label:hover { color: var(--color-ink); }
+/* source / mode switch: segmented control */
+.tabs { display: inline-flex; gap: 2px; padding: 2px; border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius); background: var(--color-paper-2); }
+.tabs label { position: relative; padding: 0.3rem 0.875rem; border-radius: var(--radius-inner); color: var(--color-muted); cursor: pointer; transition: color var(--dur-short) var(--ease-out), background-color var(--dur-short) var(--ease-out); }
+@media (hover: hover) { .tabs label:hover { color: var(--color-ink); } }
 .tabs input { position: absolute; opacity: 0; pointer-events: none; }
-.tabs label:has(input:checked) { color: var(--color-accent); text-decoration: underline; text-underline-offset: 4px; }
-.tabs label:has(input:focus-visible) { outline: 1px solid var(--color-focus); outline-offset: 2px; }
+.tabs label:has(input:checked) { background: var(--color-paper-3); color: var(--color-ink); font-weight: 500; box-shadow: var(--shadow-low); }
+.tabs label:has(input:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: 1px; }
 
 #fileSource { position: relative; }
 .file-input { position: absolute; inline-size: 1px; block-size: 1px; opacity: 0; pointer-events: none; }
 .file-drop {
   display: grid;
   gap: var(--space-2xs);
-  padding: var(--space-md);
+  padding: var(--space-lg);
   border: var(--rule-hair) dashed var(--color-rule-2);
-  border-radius: var(--radius);
+  border-radius: var(--radius-container);
+  background: var(--color-paper-2);
   cursor: pointer;
   transition: border-color var(--dur-short) var(--ease-out), background-color var(--dur-short) var(--ease-out);
 }
-.file-drop strong { overflow-wrap: anywhere; }
+.file-drop strong { font-weight: 500; overflow-wrap: anywhere; }
 .file-drop strong::before { content: "+ "; color: var(--color-accent); }
 .file-drop small { color: var(--color-muted); font-size: var(--text-xs); }
-.file-drop:hover, .file-drop[data-state="filled"] { border-color: var(--color-accent); background: var(--color-paper-3); }
+.file-drop:hover, .file-drop[data-state="filled"] { border-color: var(--color-accent-fill); background: var(--color-paper-3); }
 .file-drop[data-state="error"] { border-color: var(--color-error); }
-.file-drop:focus-within { outline: 1px solid var(--color-focus); outline-offset: 2px; }
+.file-drop:focus-within { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 
-.inline { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1ch; align-items: center; }
-.inline-3 { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 1ch; align-items: center; }
-.video-list { display: grid; gap: var(--space-2xs); max-height: 12rem; overflow-y: auto; padding: var(--space-xs) 1ch; border: var(--rule-hair) solid var(--color-rule-2); font-size: var(--text-sm); }
+.inline { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-xs); align-items: center; }
+.inline-3 { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--space-xs); align-items: center; }
+.video-list { display: grid; gap: var(--space-2xs); max-height: 12rem; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-xs) 0.75rem; border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius); background: var(--color-paper-2); font-size: var(--text-sm); }
 .video-item { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1ch; align-items: start; cursor: pointer; }
 .video-item span { overflow-wrap: anywhere; }
 .video-item .video-tag { color: var(--color-muted); }
-.video-item input { margin: 0.2rem 0 0; accent-color: var(--color-accent); }
+.video-item input { margin: 0.25rem 0 0; accent-color: var(--color-accent-fill); }
 
-/* checkboxes drawn as [x] / [ ] */
-.check { position: relative; display: flex; align-items: center; gap: 1ch; min-height: var(--control-h-sm); cursor: pointer; }
+/* checkboxes: a drawn box, ✓ when checked */
+.check { position: relative; display: flex; align-items: center; gap: 0.625rem; min-height: var(--control-h-sm); cursor: pointer; }
 .check input { position: absolute; opacity: 0; pointer-events: none; }
-.check .box { color: var(--color-muted); white-space: pre; }
-.check .box::before { content: "[ ]"; }
-.check input:checked + .box { color: var(--color-accent); }
-.check input:checked + .box::before { content: "[x]"; }
-.check input:focus-visible + .box { outline: 1px solid var(--color-focus); outline-offset: 2px; }
-.check:hover .box { color: var(--color-ink); }
+.check .box::before {
+  content: "";
+  display: inline-grid;
+  place-items: center;
+  width: 1.125rem;
+  height: 1.125rem;
+  border: 1.5px solid var(--color-rule-2);
+  border-radius: 4px;
+  font-size: 0.75rem;  /* glyph inside an 18px box, not text */
+  font-weight: 800;
+  line-height: 1;
+  transition: background-color var(--dur-short) var(--ease-out), border-color var(--dur-short) var(--ease-out);
+}
+@media (hover: hover) { .check:hover .box::before { border-color: var(--color-muted); } }
+.check input:checked + .box::before { content: "✓"; border-color: var(--color-accent-fill); background: var(--color-accent-fill); color: var(--color-accent-ink); }
+.check input:focus-visible + .box::before { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 
-.slider-row { display: grid; grid-template-columns: minmax(0, 1fr) 5.5ch; gap: 1ch; align-items: center; }
-.slider-row input[type="range"] { width: 100%; margin: 0; accent-color: var(--color-accent); cursor: pointer; }
-.slider-row output { color: var(--color-accent); font-size: var(--text-sm); text-align: end; }
+.slider-row { display: grid; grid-template-columns: minmax(0, 1fr) 5.5ch; gap: var(--space-sm); align-items: center; }
+.slider-row input[type="range"] { width: 100%; margin: 0; accent-color: var(--color-accent-fill); cursor: pointer; }
+.slider-row output { color: var(--color-ink-2); font-size: var(--text-sm); font-variant-numeric: tabular-nums; text-align: end; }
 
-details.more { border: var(--rule-hair) dashed var(--color-rule-2); padding: var(--space-xs) 1ch; }
+details.more { border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius); padding: var(--space-xs) 0.75rem; background: var(--color-paper-2); }
 details.more > summary { color: var(--color-ink-2); font-size: var(--text-sm); cursor: pointer; list-style: none; }
-details.more > summary::before { content: "+ "; color: var(--color-accent); }
-details.more[open] > summary::before { content: "- "; }
+details.more > summary::before { content: "›"; display: inline-block; width: 1.25ch; color: var(--color-muted); transition: transform var(--dur-short) var(--ease-out); }
+details.more[open] > summary::before { transform: rotate(90deg); }
 details.more > summary::-webkit-details-marker { display: none; }
 details.more[open] > summary { margin-block-end: var(--space-sm); }
 .more-body { display: grid; gap: var(--space-md); }
@@ -377,11 +450,17 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
 .form-error:empty { display: none; }
 
 @media (min-width: 62rem) {
-  .main { grid-template-columns: minmax(0, 1fr) minmax(22rem, 38%); }
-  .preview { position: sticky; top: calc(var(--bar-h) + var(--space-lg)); max-height: calc(100svh - var(--bar-h) - 5rem); overflow-y: auto; scrollbar-width: thin; }
+  .main { grid-template-columns: 13.5rem minmax(0, 1fr) minmax(22rem, 36%); }
+  .filters { position: sticky; top: calc(var(--bar-h) + var(--space-lg)); }
+  .preview { position: sticky; top: calc(var(--bar-h) + var(--space-lg)); max-height: calc(100svh - var(--bar-h) - 5rem); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+}
+@media (max-width: 61.99rem) {
+  /* filters become a scrollable row above the queue */
+  .filters { display: flex; overflow-x: auto; }
+  .filters button { flex: none; }
 }
 @media (max-width: 30rem) {
-  .bar .btn kbd, .prompt .arg { display: none; }
+  .bar .btn kbd, .brand-tag { display: none; }
   .queue-head { grid-template-columns: minmax(0, 1fr); gap: 0; }  /* status + controls drop under the title */
   .statusline .config-note { display: none; }
 }
@@ -390,18 +469,22 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
 }
 @media (pointer: coarse) {
   .btn, select, .text-input { min-height: var(--touch-min); }
-  .ctl-btn, .check { min-height: var(--touch-min); }
+  .ctl-btn, .check, .filters button { min-height: var(--touch-min); }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition-duration: 0.01ms !important; }
 }
-@keyframes sheet-in { from { transform: translateX(2rem); opacity: 0; } }
+@keyframes sheet-in { from { transform: translateX(1.5rem); opacity: 0; } }
 @keyframes spin-dots { 0% { content: "⠋"; } 25% { content: "⠙"; } 50% { content: "⠸"; } 75% { content: "⠴"; } }
 </style>
 </head>
 <body>
 <header class="bar">
-  <h1 class="prompt"><span class="sigil">&gt;</span> <span class="cmd">vividdubber</span> <span class="arg">queue --dub vi</span></h1>
+  <h1 class="brand">
+    <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9"/><path d="M12 10.5v11l9-5.5z"/></svg>
+    <span class="brand-name">ViVidDubber</span>
+    <span class="brand-tag" data-i18n="tagline">Vietnamese dubbing</span>
+  </h1>
   <div class="bar-actions">
     <div class="lang-toggle" role="group" data-i18n-attr="aria-label:lang_group">
       <button type="button" data-lang="en">EN</button>
@@ -411,22 +494,40 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
       <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
       <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
     </button>
-    <button type="button" class="btn theme-toggle" id="paletteToggle" aria-pressed="false" data-i18n-attr="aria-label:palette_toggle;title:palette_toggle">
+    <button type="button" class="btn theme-toggle palette-toggle" data-pick="catppuccin" aria-pressed="false" data-i18n-attr="aria-label:palette_toggle;title:palette_toggle">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10V3l4.5 3.5h7L20 3v7a8 8 0 0 1-16 0z"/><path d="M9 12v.5M15 12v.5M10.5 16h3"/></svg>
+    </button>
+    <button type="button" class="btn theme-toggle palette-toggle" data-pick="matcha" aria-pressed="false" data-i18n-attr="aria-label:matcha_toggle;title:matcha_toggle">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19c0-9 5-14 15-14 0 10-5 15-14 15z"/><path d="M5 19l8-8"/></svg>
     </button>
     <button type="button" class="btn btn-primary" id="openAddBtn" aria-haspopup="dialog"><span data-i18n="add_video">+ add video</span> <kbd>N</kbd></button>
   </div>
 </header>
 
 <main class="main">
+  <nav class="filters" id="queueFilters" data-i18n-attr="aria-label:filters_label">
+    <button type="button" data-filter="all" aria-pressed="true"><span data-i18n="f_all">all</span><span class="count">0</span></button>
+    <button type="button" data-filter="running" aria-pressed="false"><span data-i18n="f_running">running</span><span class="count">0</span></button>
+    <button type="button" data-filter="waiting" aria-pressed="false"><span data-i18n="f_waiting">waiting</span><span class="count">0</span></button>
+    <button type="button" data-filter="done" aria-pressed="false"><span data-i18n="f_done">done</span><span class="count">0</span></button>
+    <button type="button" data-filter="error" aria-pressed="false"><span data-i18n="f_error">failed</span><span class="count">0</span></button>
+  </nav>
+
   <section aria-labelledby="queueTitle">
     <div class="pane-head">
       <h2 id="queueTitle" data-i18n="queue">queue</h2>
-      <span>(<span id="queueCount">0</span>)</span>
+      <span class="queue-count" id="queueCount">0</span>
       <p class="queue-summary" id="queueSummary" aria-live="polite"></p>
-      <button type="button" class="btn" id="retryBtn" hidden></button>
-      <button type="button" class="btn" id="clearDoneBtn" hidden></button>
-      <a class="btn" id="downloadAllBtn" href="/api/jobs/download-all" hidden data-i18n="download_all">↓ download all .zip</a>
+      <div class="pane-actions">
+        <button type="button" class="btn" id="retryBtn" hidden data-i18n-attr="title:tip_retry"></button>
+        <button type="button" class="btn" id="clearDoneBtn" hidden data-i18n-attr="title:tip_clear_done"></button>
+        <button type="button" class="btn" id="exportAllBtn" hidden data-i18n-attr="title:tip_export_all"></button>
+        <a class="btn" id="downloadAllBtn" href="/api/jobs/download-all" hidden data-i18n="download_all" data-i18n-attr="title:tip_download_all">↓ download all .zip</a>
+      </div>
+    </div>
+    <div class="export-progress" id="exportProgress" hidden>
+      <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-i18n-attr="aria-label:export_all_busy"></div>
+      <p class="export-line" aria-live="polite"></p>
     </div>
     <div class="queue-list" id="queueList" data-i18n-attr="aria-label:job_list"></div>
     <p class="empty" id="queueEmpty"><span data-i18n="empty_a">Queue is empty. Press </span><kbd data-i18n="add_video">+ add video</kbd><span data-i18n="empty_b"> or </span><kbd>N</kbd>.</p>
@@ -434,7 +535,7 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
   </section>
 
   <aside class="preview" aria-labelledby="previewTitle">
-    <div class="pane-head"><h2 id="previewTitle">preview</h2></div>
+    <div class="pane-head"><h2 id="previewTitle" data-i18n="preview_title">preview</h2></div>
     <video id="videoPreview" controls preload="metadata"></video>
     <p class="note" id="previewHint"></p>
     <p class="note" id="queueStats" aria-live="polite" hidden></p>
@@ -461,7 +562,7 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
   <form id="jobForm">
     <header class="sheet-head">
       <h2 id="addTitle" data-i18n="add_title">add video</h2>
-      <button type="button" class="ctl-btn" id="closeAddBtn" data-i18n-attr="aria-label:close">[esc]</button>
+      <button type="button" class="ctl-btn" id="closeAddBtn" data-i18n-attr="aria-label:close">esc</button>
     </header>
 
     <div class="sheet-body">
@@ -483,9 +584,9 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
       <section class="group">
         <h3 class="group-title" data-i18n="g_mode">job</h3>
         <div class="tabs" role="radiogroup" data-i18n-attr="aria-label:g_mode">
-          <label><input type="radio" name="job_mode" value="full" checked><span data-i18n="mode_full">full dub</span></label>
-          <label><input type="radio" name="job_mode" value="srt"><span data-i18n="mode_srt">from .srt</span></label>
-          <label><input type="radio" name="job_mode" value="transform"><span data-i18n="mode_transform">flip / credit only</span></label>
+          <label><input type="radio" name="job_mode" value="full" checked><span data-i18n="mode_full" data-i18n-attr="title:tip_mode_full">full dub</span></label>
+          <label><input type="radio" name="job_mode" value="srt"><span data-i18n="mode_srt" data-i18n-attr="title:tip_mode_srt">from .srt</span></label>
+          <label><input type="radio" name="job_mode" value="transform"><span data-i18n="mode_transform" data-i18n-attr="title:tip_mode_transform">flip / credit only</span></label>
         </div>
         <span class="field-help" id="jobModeHelp" data-i18n="full_help">Full pipeline: transcribe speech, translate to Vietnamese, dub voice-over, and burn subtitles.</span>
       </section>
@@ -509,13 +610,14 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
             <button type="button" id="resolveBtn" class="btn" data-i18n="analyze">analyze</button>
           </div>
           <div id="videoList" class="video-list" hidden></div>
-          <label for="videoHeight" data-i18n="video_height">resolution</label>
+          <label for="videoHeight" data-i18n="video_height" data-i18n-attr="title:tip_video_height">resolution</label>
           <select id="videoHeight" name="video_height">
             <option value="1080" selected>1080p</option>
             <option value="720">720p</option>
             <option value="480">480p</option>
             <option value="360">360p</option>
           </select>
+          <label class="check"><input name="skip_sponsors" value="true" type="checkbox"><span class="box" aria-hidden="true"></span><span data-i18n="skip_sponsors" data-i18n-attr="title:tip_sponsors">cut out sponsor segments</span></label>
         </div>
         <div class="row">
           <div class="field">
@@ -532,7 +634,7 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
       <section class="group" id="srtGroup" hidden>
         <h3 class="group-title" data-i18n="g_srt">subtitles file</h3>
         <div class="field" id="srtFileField">
-          <label for="srtFile" data-i18n="srt_label">SRT file (Vietnamese subtitles)</label>
+          <label for="srtFile" data-i18n="srt_label" data-i18n-attr="title:tip_srt">SRT file (Vietnamese subtitles)</label>
           <input id="srtFile" name="srt_file" type="file" accept=".srt,application/x-subrip,text/plain">
         </div>
       </section>
@@ -549,7 +651,7 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
             </select>
           </div>
           <div class="field">
-            <label for="whisperModel">whisper</label>
+            <label for="whisperModel" data-i18n-attr="title:tip_whisper">whisper</label>
             <select id="whisperModel" name="whisper_model">
               <option value="tiny">tiny</option>
               <option value="base">base</option>
@@ -563,17 +665,18 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
           <label for="translationProvider" data-i18n="translate_with">translate with</label>
           <select id="translationProvider" name="translation_provider">
             <option value="google">Google Translate (online)</option>
+            <option value="gemini">Gemini API (online, API key)</option>
             <option value="huggingface" selected>Hy-MT2-1.8B (offline)</option>
             <option value="envit5" data-i18n="prov_envit5">EnViT5 (offline, English only)</option>
           </select>
           <span class="field-help" id="translationProviderHelp"></span>
         </div>
         <label class="check"><input id="translateToggle" type="checkbox" checked><span class="box" aria-hidden="true"></span><span data-i18n="translate_vi">translate to Vietnamese</span></label>
-        <label class="check"><input id="reviewSrt" name="review_srt" value="true" type="checkbox"><span class="box" aria-hidden="true"></span><span data-i18n="review_srt">stop after translating so I can fix the subtitles</span></label>
+        <label class="check"><input id="reviewSrt" name="review_srt" value="true" type="checkbox"><span class="box" aria-hidden="true"></span><span data-i18n="review_srt" data-i18n-attr="title:tip_review">stop after translating so I can fix the subtitles</span></label>
       </section>
 
       <section class="group" id="burnGroup">
-        <h3 class="group-title" data-i18n="g_burn">burned subtitles</h3>
+        <h3 class="group-title" data-i18n="g_burn" data-i18n-attr="title:tip_burn">burned subtitles</h3>
         <input type="hidden" name="export_mode" value="burn">
         <input type="hidden" id="targetLang" name="target_lang" value="vi">
         <div class="field" id="fontSizeField">
@@ -584,14 +687,15 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
           </div>
         </div>
         <div class="field">
-          <label for="coverBottom" data-i18n="cover">blur original subtitles at the bottom</label>
+          <label for="coverBottom" data-i18n="cover" data-i18n-attr="title:tip_cover">blur original subtitles at the bottom</label>
           <div class="slider-row">
             <input id="coverBottom" type="range" min="0" max="30" value="0" step="1">
             <output id="coverBottomVal" for="coverBottom"></output>
           </div>
           <span class="field-help" data-i18n="cover_help">Chinese/Japanese videos with burned-in subtitles: ~12–18%.</span>
         </div>
-        <label class="check"><input name="flip" value="true" type="checkbox"><span class="box" aria-hidden="true"></span><span data-i18n="flip">flip video horizontally</span></label>
+        <label class="check"><input name="flip" value="true" type="checkbox"><span class="box" aria-hidden="true"></span><span data-i18n="flip" data-i18n-attr="title:tip_flip">flip video horizontally</span></label>
+        <label class="check"><input name="title_bar" value="true" type="checkbox"><span class="box" aria-hidden="true"></span><span data-i18n="title_bar" data-i18n-attr="title:tip_title_bar">black title bar on top (translated video title)</span></label>
         <label class="check"><input id="verticalToggle" name="vertical" value="true" type="checkbox"><span class="box" aria-hidden="true"></span><span data-i18n="vertical" data-i18n-attr="title:tip_vertical">vertical 9:16 video (Reels / Shorts)</span></label>
         <div class="field" id="titleFields" hidden>
           <label for="verticalLayout" data-i18n="vertical_layout">picture</label>
@@ -651,7 +755,7 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
         <label class="check"><input id="dubToggle" type="checkbox" checked><span class="box" aria-hidden="true"></span><span data-i18n="dub_toggle">Vietnamese voice-over, keep original audio low</span></label>
         <div id="volumeControls" class="row">
           <div class="field">
-            <label for="bgVolume" data-i18n="bg_audio">original audio</label>
+            <label for="bgVolume" data-i18n="bg_audio" data-i18n-attr="title:tip_bg_audio">original audio</label>
             <div class="slider-row">
               <input id="bgVolume" name="background_volume" type="range" min="0" max="100" value="10" step="1">
               <output id="bgVolumeVal" for="bgVolume">10%</output>
@@ -666,7 +770,7 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
           </div>
         </div>
         <div class="field" id="separateField">
-          <label class="check"><input id="separateVocals" name="separate_vocals" value="true" type="checkbox"><span class="box" aria-hidden="true"></span><span data-i18n="separate">remove the original voice, keep the music (Demucs)</span></label>
+          <label class="check"><input id="separateVocals" name="separate_vocals" value="true" type="checkbox"><span class="box" aria-hidden="true"></span><span data-i18n="separate" data-i18n-attr="title:tip_demucs">remove the original voice, keep the music (Demucs)</span></label>
           <span class="field-help" data-i18n="separate_help">"Original audio" then sets the music level: 60–100% works well. First run downloads an ~80 MB model.</span>
         </div>
         <div id="musicField" class="row">
@@ -684,7 +788,7 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
           </div>
         </div>
         <div class="field">
-          <label for="ttsProvider">engine</label>
+          <label for="ttsProvider" data-i18n-attr="title:tip_tts">engine</label>
           <select id="ttsProvider" name="tts_provider">
             <option value="edge">Edge-TTS (online)</option>
             <option value="vieneu" selected>VieNeu-TTS (offline)</option>
@@ -701,7 +805,7 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
         </div>
 
         <details class="more" id="cloneVoiceField">
-          <summary data-i18n="clone">voice clone (VieNeu)</summary>
+          <summary data-i18n="clone" data-i18n-attr="title:tip_clone">voice clone (VieNeu)</summary>
           <div class="more-body">
             <div class="field">
               <label for="savedCloneVoice" data-i18n="saved_voice">saved voice</label>
@@ -725,7 +829,7 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
         </details>
 
         <details class="more">
-          <summary data-i18n="devices">devices (CPU / GPU)</summary>
+          <summary data-i18n="devices" data-i18n-attr="title:tip_devices">devices (CPU / GPU)</summary>
           <div class="more-body row">
             <div class="field">
               <label for="whisperDevice">whisper</label>
@@ -772,7 +876,7 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
   <form id="cutForm">
     <header class="sheet-head">
       <h2 id="cutTitle" data-i18n="cut_title">cut video</h2>
-      <button type="button" class="ctl-btn" id="closeCutBtn" data-i18n-attr="aria-label:close">[esc]</button>
+      <button type="button" class="ctl-btn" id="closeCutBtn" data-i18n-attr="aria-label:close">esc</button>
     </header>
     <div class="sheet-body">
       <p class="field-help" data-i18n="cut_help"></p>
@@ -798,10 +902,15 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
   <form id="srtForm">
     <header class="sheet-head">
       <h2 id="srtTitle" data-i18n="srt_edit_title">edit subtitles</h2>
-      <button type="button" class="ctl-btn" id="closeSrtBtn" data-i18n-attr="aria-label:close">[esc]</button>
+      <button type="button" class="ctl-btn" id="closeSrtBtn" data-i18n-attr="aria-label:close">esc</button>
     </header>
     <div class="sheet-body">
       <p class="field-help" id="srtEditHelp"></p>
+      <div class="field" id="srtTitleField" hidden>
+        <label for="srtTitleInput" data-i18n="srt_title_label">title in the title bar</label>
+        <input class="text-input" id="srtTitleInput" type="text" maxlength="150" data-i18n-attr="placeholder:srt_title_ph">
+        <span class="field-help" id="srtTitleSource"></span>
+      </div>
       <p class="srt-summary" id="srtSummary" aria-live="polite"></p>
       <label class="check"><input id="srtOnlyFlagged" type="checkbox"><span class="box" aria-hidden="true"></span><span data-i18n="srt_only_flagged">only show lines to check</span></label>
       <div class="group" id="srtRows"></div>
@@ -821,7 +930,8 @@ const I18N = {
     lang_group: 'Interface language', theme_toggle: 'Toggle light/dark theme',
     theme_to_dark: 'Switch to dark theme', theme_to_light: 'Switch to light theme',
     palette_toggle: 'Catppuccin colours (Mocha when dark, Latte when light)',
-    add_video: '+ add video', queue: 'queue', download_all: '↓ download all .zip', retry_failed: '↻ retry failed ({n})', clear_done: '× clear done ({n})', confirm_clear_done: 'Delete {n} finished jobs and their output files?', job_list: 'Job list',
+    matcha_toggle: 'Matcha colours (Astryx theme, light and dark)',
+    add_video: '+ Add video', queue: 'queue', preview_title: 'preview', tagline: 'Vietnamese dubbing', filters_label: 'Filter jobs by status', f_all: 'all jobs', f_running: 'running', f_waiting: 'waiting', f_done: 'done', f_error: 'failed', download_all: '↓ Download all .zip', retry_failed: '↻ Retry failed ({n})', clear_done: '× Clear done ({n})', export_all: '→ Downloads all ({n})', export_all_busy: 'copying…', export_all_line: '→ Downloads: {d}/{t} videos · {p}%', export_all_result: 'Copied {c} new video(s), {s} already there.\n{f}', export_all_failed: 'Copy stopped after {d}/{t}: {e}', tip_mode_full: 'Whole pipeline: Whisper writes down the speech, it is translated to Vietnamese, read out by a TTS voice, and the subtitles are burned in.', tip_mode_srt: 'You already have Vietnamese subtitles (.srt): speech recognition and translation are skipped; the file drives the voice-over and the burned subtitles.', tip_mode_transform: 'No voice-over, no subtitles: only flip, blur the bottom, add the source name or cut.', tip_video_height: 'Maximum height of the YouTube download. Lower = faster download, smaller file. 1080 is the highest available.', tip_srt: 'SRT: a plain-text subtitle file. Each cue has a number, a start --> end time and the text.', tip_whisper: 'Whisper: the speech-to-text model; it writes down what is said, with timestamps. Bigger = more accurate but slower. large-v3-turbo is fast and accurate (default). Skipped when the YouTube video has its own subtitles.', tip_review: 'The job pauses after translating; open “edit subs” on it to fix lines, then save to continue.', tip_burn: 'Burned (hard) subtitles are drawn into the picture: they show in every player but cannot be turned off. Soft subtitles are a separate track you can switch on/off.', tip_cover: 'Blurs a band at the bottom of the picture to hide subtitles already burned into the source, so ours do not overlap them.', tip_flip: 'Mirrors the picture left-right. Our subtitles and the source name stay readable.', tip_bg_audio: 'Volume of the original audio under the Vietnamese voice. 0% = only the Vietnamese voice.', tip_demucs: 'Demucs: an AI model that splits the voice from the music/effects. The original voice is removed, the music stays under the Vietnamese voice.', tip_tts: 'TTS (text-to-speech) reads the Vietnamese subtitles aloud. Edge-TTS: Microsoft voices, online. VieNeu-TTS: runs on this machine, more voices, voice cloning.', tip_clone: 'Voice cloning: VieNeu copies the voice from a short sample (~8 s of clear speech) and reads the whole video in that voice.', tip_devices: 'Where each model runs. GPU (CUDA, the NVIDIA card) is several times faster; CPU is the fallback when the GPU runs out of memory (VRAM).', tip_retry: 'Queue every failed job again; each resumes from the last step it finished.', tip_clear_done: 'Delete every finished job and its files from jobs/ (copy them to Downloads first).', tip_export_all: 'Copy the final video of every finished job to ~/Downloads/ViVidDubber-<today>/. Videos exported on an earlier day are skipped.', tip_download_all: 'Download every finished video as one .zip file through the browser.', confirm_clear_done: 'Delete {n} finished jobs and their output files?', job_list: 'Job list',
     empty_a: 'Queue is empty. Press ', empty_b: ' or ',
     loading_config: 'Reading server config…', config_failed: 'Server config not available.', no_job: 'No jobs yet.',
     add_title: 'add video', close: 'Close',
@@ -842,8 +952,13 @@ const I18N = {
     lang_en: 'English', lang_zh: 'Chinese', lang_ja: 'Japanese',
     translate_with: 'translate with', prov_envit5: 'EnViT5 (offline, English only)', translate_vi: 'translate to Vietnamese',
     review_srt: 'stop after translating so I can fix the subtitles',
+    skip_sponsors: 'cut out sponsor segments (SponsorBlock)',
+    tip_sponsors: 'Removes the paid-sponsor parts that SponsorBlock users marked on this YouTube video. Then the video\'s own subtitles are not used (Whisper listens instead). Ignored when you set cut from/to.',
     g_burn: 'burned subtitles', font_size: 'font size', cover: 'blur original subtitles at the bottom',
     cover_help: 'Chinese/Japanese videos with burned-in subtitles: ~12–18%.', off: 'Off', flip: 'flip video horizontally',
+    srt_title_label: 'title in the title bar', srt_title_ph: 'empty = translate the video title again', srt_title_source: 'original: {title}',
+    title_bar: 'title bar on top (translated video title)', v_title_bar: 'title bar',
+    tip_title_bar: 'Burned video only, not with 9:16: a thin film-strip bar (dark lavender, sprocket holes) across the top of the picture that fades into the video, with the video title translated by the chosen translator (18 px on a 1080p video).',
     vertical: 'vertical 9:16 video (Reels / Shorts)', title_top: 'title in the top band', title_bottom: 'line in the bottom band',
     title_help: 'Up to 40 characters each; empty = plain band.',
     tip_vertical: 'Burned video only: 1080×1920 with a coloured band above and below the picture. By default the whole picture is kept and a blurred copy fills the space around it; cropping to 4:5 makes it bigger but cuts the left and right edges.',
@@ -857,27 +972,29 @@ const I18N = {
     g_dub: 'voice-over', dub_toggle: 'Vietnamese voice-over, keep original audio low',
     bg_audio: 'original audio', vi_voice: 'Vietnamese voice', voice: 'voice', listen: 'listen', listen_title: 'Preview this voice',
     clone: 'voice clone (VieNeu)', saved_voice: 'saved voice', none_opt: '— none —',
-    delete: '[delete]', delete_voice_title: 'Delete saved voice', confirm_delete: 'Delete voice "{name}"?',
+    delete: 'delete', delete_voice_title: 'Delete saved voice', confirm_delete: 'Delete voice "{name}"?',
     g_preset: 'preset', preset_name_ph: 'preset name (empty = update the picked one)', preset_name_aria: 'Preset name',
     preset_help: 'Saves the options below (not the video, cut times or source name). Picking a preset fills them in; it is picked again on the next visit.',
     delete_preset_title: 'Delete preset', confirm_delete_preset: 'Delete preset "{name}"?', name_preset: 'Name the preset before saving.',
     clone_file: 'or a new sample file (clear voice, cut to 8 s)', clone_name_ph: 'name to save the voice', clone_name_aria: 'New voice name',
-    save: 'save', clear_file: '[clear file]', clear_file_title: 'Remove sample file',
+    save: 'save', clear_file: 'clear file', clear_file_title: 'Remove sample file',
     pick_clone_file: 'Choose a sample file before saving.', name_clone: 'Name the voice before saving.',
     devices: 'devices (CPU / GPU)', translate_device: 'translation (offline)', separate_device: 'vocal removal (Demucs)',
     separate: 'remove the original voice, keep the music (Demucs)',
     separate_help: '"Original audio" then sets the music level: 60–100% works well. First run downloads an ~80 MB model.',
     music: 'add music', music_help: 'Loops under the whole voice-over. Empty = no music.', music_volume: 'music level',
-    submit: 'add to queue', adding_links: 'Adding links…', uploading: 'Uploading…',
+    submit: 'Add to queue', adding_links: 'Adding links…', uploading: 'Uploading…',
     not_analyzed: 'Link not analyzed yet. Press "analyze", then pick videos.', none_selected: 'No video selected.',
-    vid_done: '[dubbed]', vid_queued: '[in queue]',
+    vid_done: 'dubbed', vid_queued: 'in queue',
     adding_n: 'Adding video {i}/{n}…', add_link_failed: 'Adding the link failed: {msg}',
     uploading_n: 'Uploading {i}/{n}: {name}', upload_failed: 'Upload failed ({name}): {msg}',
-    ctl_pause: '[pause]', ctl_pause_title: 'Pause', ctl_resume: '[resume]', ctl_resume_title: 'Resume',
+    ctl_pause: 'pause', ctl_pause_title: 'Pause', ctl_resume: 'resume', ctl_resume_title: 'Resume',
     cut_from: 'remove from',
-    cut_video: '[cut]', cut_video_title: 'Cut a part out of the finished video', cut_title: 'cut out a part', cut_save: 'cut out', st_trim: 'Cut finished video', k_out_cut: 'cut out',
+    rebuild: 'rebuild', rebuild_title: 'Render the videos again with the current settings (subtitles, voice and translation are reused)', confirm_rebuild: 'Render the videos of “{name}” again? The current videos are replaced.',
+    open_folder: 'folder', open_folder_title: 'Show the finished video (or the job folder) in the file manager',
+    cut_video: 'cut', cut_video_title: 'Cut a part out of the finished video', cut_title: 'cut out a part', cut_save: 'cut out', st_trim: 'Cut finished video', k_out_cut: 'cut out',
     cut_help: 'Removes this part from the finished video files (soft / dub / burned) and joins the rest; the files are replaced. Nothing is recognised, translated or voiced again. Empty start = from the beginning, empty end = to the end. Times are those of the video as it is now.',
-    edit_subs: '[edit subs]', edit_subs_title: 'Edit the Vietnamese subtitles', chip_review: 'review subs',
+    edit_subs: 'edit subs', edit_subs_title: 'Edit the Vietnamese subtitles', chip_review: 'review subs',
     st_review: 'Waiting for your subtitle edits', srt_edit_title: 'edit subtitles', srt_loading: 'Loading subtitles…',
     srt_save_review: 'save & continue', srt_save_redo: 'save & render again',
     srt_help_review: 'Fix the translation, then save: the voice-over and the burned subtitles use this text. [resume] on the job keeps it as is.',
@@ -886,7 +1003,7 @@ const I18N = {
     srt_issue_empty: 'Empty: saving is refused.', srt_issue_untranslated: 'Looks untranslated (no Vietnamese).',
     srt_issue_number: 'Number {n} from the source is missing.', srt_issue_name: '"{n}" is kept as is in line {k} but missing here.',
     srt_issue_variant: 'Same source as line {k}, translated differently.', srt_issue_fast: '{c} chars/s: too long for its time, the voice will be sped up.',
-    ctl_cancel: '[cancel]', ctl_cancel_title: 'Cancel job', ctl_remove_title: 'Delete job and its files', confirm_remove: 'Delete job "{name}" and its output files?',
+    ctl_cancel: 'cancel', ctl_cancel_title: 'Cancel job', ctl_remove_title: 'Delete job and its files', confirm_remove: 'Delete job "{name}" and its output files?',
     chip_running: 'running {p}%', chip_queued: 'queued #{n}', chip_paused: 'paused', chip_done: 'done {t}', chip_error: 'error',
     warning: 'Warning: {w}', dl_burned_orig: 'vi_burned.mp4 (original audio)', export_btn: '→ Downloads', export_done: '✓ copied to Downloads',
     stats: '{n} jobs · {d} done · total processing {tt} · avg {at}/job',
@@ -900,6 +1017,9 @@ const I18N = {
     st_translate: 'Translate subtitles', st_mux: 'Mux subtitles', st_dub: 'Voice-over', st_burn: 'Burn subtitles',
     st_waiting: 'Waiting', st_done: 'Done', st_failed: 'Failed',
     help_google: 'Google Translate, free, no API key',
+    help_gemini: 'Gemini API · needs GEMINI_API_KEY set before starting the server · translates with context',
+    note_gemini: 'Gemini online · free key at aistudio.google.com · ~60 lines per request',
+    help_gemini_nokey: 'Gemini off: start the server with GEMINI_API_KEY=... uv run python app.py',
     note_google: 'Google Translate online · no setup · fast and accurate',
     help_envit5: 'EnViT5 offline · model downloads from HuggingFace on first run · GPU if available',
     note_envit5: 'EnViT5 local (Transformers) · GPU · offline once downloaded',
@@ -914,7 +1034,7 @@ const I18N = {
     s_news: 'News', s_natural: 'Natural', s_story: 'Storytelling', s_audiobook: 'Audiobook', s_narration: 'Narration',
     s_warm: 'Warm, deep', s_expressive: 'Expressive',
     d_steps: 'steps', d_files: 'files', d_settings: 'settings', d_total: 'total',
-    details_close: '× close', details_close_title: 'Unpin this job: the preview follows the running job again',
+    details_close: '× Close', details_close_title: 'Unpin this job: the preview follows the running job again',
     sel_hint: 'Pinned: {name}. × close follows the running job again.',
     sel_no_video: '{name}: no video file yet; it shows once the download or upload finishes.',
     m_now: 'running {p}%', m_review: 'your turn', m_paused: 'paused', m_failed: 'failed',
@@ -931,7 +1051,8 @@ const I18N = {
     lang_group: 'Ngôn ngữ giao diện', theme_toggle: 'Chuyển giao diện sáng/tối',
     theme_to_dark: 'Chuyển sang giao diện tối', theme_to_light: 'Chuyển sang giao diện sáng',
     palette_toggle: 'Màu Catppuccin (tối: Mocha, sáng: Latte)',
-    add_video: '+ thêm video', queue: 'hàng đợi', download_all: '↓ tải tất cả .zip', retry_failed: '↻ chạy lại job lỗi ({n})', clear_done: '× xoá job đã xong ({n})', confirm_clear_done: 'Xoá {n} job đã xong cùng các file đầu ra?', job_list: 'Danh sách job',
+    matcha_toggle: 'Màu Matcha (theme Astryx, sáng và tối)',
+    add_video: '+ Thêm video', queue: 'hàng đợi', preview_title: 'xem trước', tagline: 'lồng tiếng Việt', filters_label: 'Lọc job theo trạng thái', f_all: 'tất cả', f_running: 'đang chạy', f_waiting: 'đang chờ', f_done: 'xong', f_error: 'lỗi', download_all: '↓ Tải tất cả .zip', retry_failed: '↻ Chạy lại job lỗi ({n})', clear_done: '× Xoá job đã xong ({n})', export_all: '→ Downloads tất cả ({n})', export_all_busy: 'đang chép…', export_all_line: '→ Downloads: {d}/{t} video · {p}%', export_all_result: 'Đã chép {c} video mới, {s} video đã có sẵn.\n{f}', export_all_failed: 'Dừng chép sau {d}/{t}: {e}', tip_mode_full: 'Chạy hết: Whisper nghe lời nói thành chữ, dịch sang tiếng Việt, đọc bằng giọng TTS, rồi burn phụ đề vào hình.', tip_mode_srt: 'Đã có sẵn phụ đề tiếng Việt (.srt): bỏ qua nhận dạng giọng nói và dịch; file này dùng để lồng tiếng và burn phụ đề.', tip_mode_transform: 'Không lồng tiếng, không phụ đề: chỉ lật hình, làm mờ đáy, ghi tên nguồn hoặc cắt.', tip_video_height: 'Chiều cao tối đa khi tải từ YouTube. Thấp hơn = tải nhanh hơn, file nhẹ hơn. Cao nhất là 1080.', tip_srt: 'SRT: file phụ đề dạng chữ. Mỗi câu gồm số thứ tự, thời gian bắt đầu --> kết thúc và nội dung.', tip_whisper: 'Whisper: model nhận dạng giọng nói, chép lời nói thành chữ kèm thời gian. Model càng lớn càng chính xác nhưng chậm hơn. large-v3-turbo nhanh và chính xác (mặc định). Bỏ qua khi video YouTube có sẵn phụ đề.', tip_review: 'Job tạm dừng sau khi dịch; bấm “sửa phụ đề” ở job để sửa từng câu, lưu lại là chạy tiếp.', tip_burn: 'Phụ đề burn (cứng) được vẽ thẳng vào hình: trình phát nào cũng thấy nhưng không tắt được. Phụ đề mềm là một track riêng, bật/tắt được.', tip_cover: 'Làm mờ một dải ở đáy hình để che phụ đề có sẵn trong video gốc, tránh chồng lên phụ đề của mình.', tip_flip: 'Lật gương hình trái-phải. Phụ đề và tên nguồn của mình vẫn đọc bình thường.', tip_bg_audio: 'Âm lượng tiếng gốc nằm dưới giọng Việt. 0% = chỉ còn giọng Việt.', tip_demucs: 'Demucs: model AI tách giọng nói khỏi nhạc/hiệu ứng. Giọng gốc bị bỏ, nhạc nền giữ lại dưới giọng Việt.', tip_tts: 'TTS (chuyển chữ thành giọng nói) đọc phụ đề tiếng Việt. Edge-TTS: giọng Microsoft, cần mạng. VieNeu-TTS: chạy trên máy này, nhiều giọng, clone được giọng.', tip_clone: 'Clone giọng: VieNeu bắt chước giọng từ một đoạn mẫu ngắn (~8 giây nói rõ) rồi đọc cả video bằng giọng đó.', tip_devices: 'Mỗi model chạy ở đâu. GPU (CUDA, card NVIDIA) nhanh hơn nhiều lần; CPU là phương án dự phòng khi GPU hết bộ nhớ (VRAM).', tip_retry: 'Cho mọi job lỗi chạy lại; mỗi job chạy tiếp từ bước cuối đã xong.', tip_clear_done: 'Xoá mọi job đã xong cùng file trong jobs/ (nên chép ra Downloads trước).', tip_export_all: 'Chép video thành phẩm của mọi job đã xong vào ~/Downloads/ViVidDubber-<hôm nay>/. Video đã xuất ở ngày trước thì bỏ qua.', tip_download_all: 'Tải mọi video đã xong về dưới dạng một file .zip qua trình duyệt.', confirm_clear_done: 'Xoá {n} job đã xong cùng các file đầu ra?', job_list: 'Danh sách job',
     empty_a: 'Hàng đợi trống. Bấm ', empty_b: ' hoặc nhấn ',
     loading_config: 'Đang đọc cấu hình server…', config_failed: 'Server config chưa sẵn sàng.', no_job: 'Chưa có job.',
     add_title: 'thêm video', close: 'Đóng',
@@ -952,8 +1073,13 @@ const I18N = {
     lang_en: 'Tiếng Anh', lang_zh: 'Tiếng Trung', lang_ja: 'Tiếng Nhật',
     translate_with: 'dịch bằng', prov_envit5: 'EnViT5 (offline, chỉ tiếng Anh)', translate_vi: 'dịch sang tiếng Việt',
     review_srt: 'dừng sau khi dịch để tôi sửa phụ đề',
+    skip_sponsors: 'cắt bỏ đoạn quảng cáo sponsor (SponsorBlock)',
+    tip_sponsors: 'Cắt các đoạn quảng cáo nhà tài trợ mà cộng đồng SponsorBlock đã đánh dấu trên video YouTube này. Khi đó không dùng phụ đề có sẵn của video (Whisper nghe thay). Bỏ qua nếu có nhập cắt từ/đến.',
     g_burn: 'phụ đề burn', font_size: 'cỡ chữ', cover: 'làm mờ phụ đề gốc ở đáy',
     cover_help: 'Video Trung/Nhật có phụ đề in sẵn: ~12–18%.', off: 'Tắt', flip: 'lật video ngang',
+    srt_title_label: 'tiêu đề trên dải tiêu đề', srt_title_ph: 'để trống = dịch lại tiêu đề video', srt_title_source: 'gốc: {title}',
+    title_bar: 'dải tiêu đề ở trên (tiêu đề video đã dịch)', v_title_bar: 'dải tiêu đề',
+    tip_title_bar: 'Chỉ áp dụng cho video burn, không dùng cùng 9:16: một dải kiểu cuộn phim (tím đậm, có lỗ phim) ở mép trên hình, mờ dần vào video, ghi tiêu đề video do bộ dịch đang chọn dịch sang tiếng Việt (chữ 18 px trên video 1080p).',
     vertical: 'video dọc 9:16 (Reels / Shorts)', title_top: 'tiêu đề ở dải trên', title_bottom: 'dòng chữ ở dải dưới',
     title_help: 'Tối đa 40 ký tự mỗi dòng; để trống = dải màu trơn.',
     tip_vertical: 'Chỉ áp dụng cho video burn: 1080×1920, có dải màu phía trên và dưới hình. Mặc định giữ nguyên cả hình, phần trống quanh hình là chính video đó làm mờ; cắt 4:5 thì hình to hơn nhưng mất hai mép trái phải.',
@@ -967,27 +1093,29 @@ const I18N = {
     g_dub: 'lồng tiếng', dub_toggle: 'lồng tiếng Việt, giữ audio gốc nhỏ',
     bg_audio: 'audio gốc', vi_voice: 'giọng Việt', voice: 'giọng đọc', listen: 'nghe', listen_title: 'Nghe thử giọng',
     clone: 'clone giọng (VieNeu)', saved_voice: 'giọng đã lưu', none_opt: '— không dùng —',
-    delete: '[xoá]', delete_voice_title: 'Xoá giọng đã lưu', confirm_delete: 'Xoá giọng "{name}"?',
+    delete: 'xoá', delete_voice_title: 'Xoá giọng đã lưu', confirm_delete: 'Xoá giọng "{name}"?',
     g_preset: 'cấu hình sẵn', preset_name_ph: 'tên cấu hình (để trống = cập nhật cái đang chọn)', preset_name_aria: 'Tên cấu hình',
     preset_help: 'Lưu các tuỳ chọn bên dưới (trừ video, thời điểm cắt và tên nguồn). Chọn một cấu hình để điền lại; lần mở sau tự chọn lại.',
     delete_preset_title: 'Xoá cấu hình', confirm_delete_preset: 'Xoá cấu hình "{name}"?', name_preset: 'Đặt tên cấu hình trước khi lưu.',
     clone_file: 'hoặc file mẫu mới (giọng rõ, tự cắt còn 8 giây)', clone_name_ph: 'tên để lưu giọng', clone_name_aria: 'Tên giọng mới',
-    save: 'lưu', clear_file: '[bỏ file]', clear_file_title: 'Bỏ file mẫu',
+    save: 'lưu', clear_file: 'bỏ file', clear_file_title: 'Bỏ file mẫu',
     pick_clone_file: 'Chọn file mẫu trước khi lưu.', name_clone: 'Đặt tên cho giọng trước khi lưu.',
     devices: 'thiết bị chạy (CPU / GPU)', translate_device: 'dịch (offline)', separate_device: 'tách giọng (Demucs)',
     separate: 'bỏ giọng gốc, giữ nhạc nền (Demucs)',
     separate_help: 'Khi bật, thanh "audio gốc" chỉnh mức nhạc nền: nên đặt 60–100%. Lần đầu tải model ~80 MB.',
     music: 'chèn nhạc nền', music_help: 'Lặp lại suốt video, nằm dưới giọng Việt. Để trống = không chèn.', music_volume: 'mức nhạc',
-    submit: 'thêm vào hàng đợi', adding_links: 'Đang thêm link…', uploading: 'Đang upload…',
+    submit: 'Thêm vào hàng đợi', adding_links: 'Đang thêm link…', uploading: 'Đang upload…',
     not_analyzed: 'Chưa phân tích link. Bấm "phân tích" rồi chọn video.', none_selected: 'Chưa chọn video nào.',
-    vid_done: '[đã dịch]', vid_queued: '[đang chờ]',
+    vid_done: 'đã dịch', vid_queued: 'đang chờ',
     adding_n: 'Đang thêm video {i}/{n}…', add_link_failed: 'Thêm link thất bại: {msg}',
     uploading_n: 'Đang upload {i}/{n}: {name}', upload_failed: 'Upload thất bại ({name}): {msg}',
-    ctl_pause: '[dừng]', ctl_pause_title: 'Tạm dừng', ctl_resume: '[tiếp]', ctl_resume_title: 'Tiếp tục',
+    ctl_pause: 'dừng', ctl_pause_title: 'Tạm dừng', ctl_resume: 'tiếp', ctl_resume_title: 'Tiếp tục',
     cut_from: 'bỏ từ',
-    cut_video: '[cắt]', cut_video_title: 'Cắt bỏ một đoạn khỏi video đã xong', cut_title: 'cắt bỏ một đoạn', cut_save: 'cắt bỏ', st_trim: 'Cắt video đã xong', k_out_cut: 'đã cắt bỏ',
+    rebuild: 'làm lại', rebuild_title: 'Render lại video với code hiện tại (dùng lại phụ đề, giọng đọc và bản dịch)', confirm_rebuild: 'Render lại video của “{name}”? Video hiện tại sẽ bị thay.',
+    open_folder: 'thư mục', open_folder_title: 'Mở video thành phẩm (hoặc thư mục job) trong trình quản lý file',
+    cut_video: 'cắt', cut_video_title: 'Cắt bỏ một đoạn khỏi video đã xong', cut_title: 'cắt bỏ một đoạn', cut_save: 'cắt bỏ', st_trim: 'Cắt video đã xong', k_out_cut: 'đã cắt bỏ',
     cut_help: 'Bỏ đoạn này khỏi các file video kết quả (soft / dub / burned) rồi nối phần còn lại; file cũ bị ghi đè. Không nhận dạng, dịch hay lồng tiếng lại. Bỏ trống điểm đầu = từ đầu video, bỏ trống điểm cuối = đến hết. Mốc thời gian tính theo video hiện tại.',
-    edit_subs: '[sửa phụ đề]', edit_subs_title: 'Sửa phụ đề tiếng Việt', chip_review: 'chờ sửa phụ đề',
+    edit_subs: 'sửa phụ đề', edit_subs_title: 'Sửa phụ đề tiếng Việt', chip_review: 'chờ sửa phụ đề',
     st_review: 'Chờ bạn sửa phụ đề', srt_edit_title: 'sửa phụ đề', srt_loading: 'Đang tải phụ đề…',
     srt_save_review: 'lưu & chạy tiếp', srt_save_redo: 'lưu & làm lại video',
     srt_help_review: 'Sửa bản dịch rồi lưu: giọng đọc và phụ đề burn dùng nội dung này. Bấm [tiếp] ở job để giữ nguyên bản dịch.',
@@ -996,7 +1124,7 @@ const I18N = {
     srt_issue_empty: 'Trống: không lưu được.', srt_issue_untranslated: 'Có vẻ chưa dịch (không có tiếng Việt).',
     srt_issue_number: 'Thiếu số {n} của câu gốc.', srt_issue_name: '"{n}" giữ nguyên ở câu {k} nhưng ở đây không có.',
     srt_issue_variant: 'Cùng câu gốc với câu {k} nhưng dịch khác.', srt_issue_fast: '{c} ký tự/giây: dài so với thời gian, giọng đọc sẽ bị tua nhanh.',
-    ctl_cancel: '[huỷ]', ctl_cancel_title: 'Huỷ job', ctl_remove_title: 'Xoá job và file của nó', confirm_remove: 'Xoá job "{name}" cùng các file đầu ra?',
+    ctl_cancel: 'huỷ', ctl_cancel_title: 'Huỷ job', ctl_remove_title: 'Xoá job và file của nó', confirm_remove: 'Xoá job "{name}" cùng các file đầu ra?',
     chip_running: 'chạy {p}%', chip_queued: 'chờ #{n}', chip_paused: 'dừng', chip_done: 'xong {t}', chip_error: 'lỗi',
     warning: 'Cảnh báo: {w}', dl_burned_orig: 'vi_burned.mp4 (audio gốc)', export_btn: '→ Downloads', export_done: '✓ đã chép vào Downloads',
     stats: 'Tổng {n} job · {d} xong · Tổng thời gian xử lý {tt} · TB {at}/job',
@@ -1010,6 +1138,9 @@ const I18N = {
     st_translate: 'Dịch phụ đề', st_mux: 'Ghép phụ đề', st_dub: 'Lồng tiếng', st_burn: 'Burn phụ đề',
     st_waiting: 'Đang chờ', st_done: 'Xong', st_failed: 'Lỗi',
     help_google: 'Google Translate free, không cần API key',
+    help_gemini: 'Gemini API · cần đặt GEMINI_API_KEY trước khi chạy server · dịch theo ngữ cảnh',
+    note_gemini: 'Gemini online · key miễn phí ở aistudio.google.com · ~60 dòng mỗi request',
+    help_gemini_nokey: 'Gemini đang tắt: chạy server bằng GEMINI_API_KEY=... uv run python app.py',
     note_google: 'Google Translate online · không cần cài đặt · nhanh, chính xác',
     help_envit5: 'EnViT5 offline · tải model lần đầu từ HuggingFace · GPU nếu có',
     note_envit5: 'EnViT5 local (Transformers) · chạy GPU · offline sau khi tải model',
@@ -1024,7 +1155,7 @@ const I18N = {
     s_news: 'Tin tức', s_natural: 'Tự nhiên', s_story: 'Kể chuyện', s_audiobook: 'Đọc truyện', s_narration: 'Giọng đọc',
     s_warm: 'Trầm ấm', s_expressive: 'Truyền cảm',
     d_steps: 'các bước', d_files: 'file', d_settings: 'cấu hình', d_total: 'tổng',
-    details_close: '× đóng', details_close_title: 'Bỏ ghim job này: preview lại theo job đang chạy',
+    details_close: '× Đóng', details_close_title: 'Bỏ ghim job này: preview lại theo job đang chạy',
     sel_hint: 'Đang ghim: {name}. × đóng để theo job đang chạy.',
     sel_no_video: '{name}: chưa có file video; sẽ hiện khi tải hoặc upload xong.',
     m_now: 'đang chạy {p}%', m_review: 'chờ bạn', m_paused: 'tạm dừng', m_failed: 'lỗi',
@@ -1102,6 +1233,54 @@ clearDoneBtn.addEventListener('click', async () => {
     pollQueue();
   }
 });
+// The server copies in a thread; poll its progress each second until it stops. pollQueue leaves the
+// button label alone while it's disabled.
+const exportAllBtn = document.getElementById('exportAllBtn');
+const exportProgress = document.getElementById('exportProgress');
+function renderExport({ done, total }) {
+  const pct = total ? Math.round(done * 100 / total) : 100;
+  const track = exportProgress.querySelector('.progress-track');
+  track.setAttribute('aria-valuenow', String(pct));
+  track.style.setProperty('--pct', pct + '%');
+  exportProgress.querySelector('.export-line').textContent = t('export_all_line', { d: done, t: total, p: pct });
+}
+async function followExport(state) {
+  exportAllBtn.disabled = true;
+  exportAllBtn.textContent = t('export_all_busy');
+  exportProgress.hidden = false;
+  try {
+    while (state.running) {
+      renderExport(state);
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      const response = await fetch('/api/jobs/export-done');
+      if (!response.ok) throw new Error(await response.text());
+      state = await response.json();
+    }
+    renderExport(state);
+    alert(state.error
+      ? t('export_all_failed', { d: state.done, t: state.total, e: state.error })
+      : t('export_all_result', { c: state.copied, s: state.skipped, f: state.folders.join('\n') }));
+  } catch (error) {
+    finishWithError(error);
+  } finally {
+    exportProgress.hidden = true;
+    exportAllBtn.disabled = false;
+    pollQueue();
+  }
+}
+exportAllBtn.addEventListener('click', async () => {
+  exportAllBtn.disabled = true;
+  try {
+    const response = await fetch('/api/jobs/export-done', { method: 'POST' });
+    if (!response.ok) throw new Error(await response.text());
+    await followExport(await response.json());
+  } catch (error) {
+    finishWithError(error);
+    exportAllBtn.disabled = false;
+  }
+});
+// A reload mid-copy picks the bar back up.
+fetch('/api/jobs/export-done').then(r => r.ok ? r.json() : null).then(state => { if (state?.running) followExport(state); }).catch(() => {});
 const queueList = document.getElementById('queueList');
 const queueCount = document.getElementById('queueCount');
 const queueEmpty = document.getElementById('queueEmpty');
@@ -1149,7 +1328,6 @@ const downloadLabels = {
   vi_srt: 'vi.srt', original_srt: 'original.srt', audio: 'audio.wav', input: 'input'
 };
 const downloadOrder = ['output_burned_video', 'output_dubbed_video', 'output_video', 'vi_srt', 'original_srt', 'audio', 'input'];
-const PROGRESS_CELLS = 24;
 
 let pollTimer = null;
 let badgeCount = 0;
@@ -1286,14 +1464,15 @@ themeToggle.addEventListener('click', () => {
   try { localStorage.setItem('theme', next); } catch (_) { /* not persisted: fine */ }
   syncThemeToggle();
 });
-const paletteToggle = document.getElementById('paletteToggle');
-paletteToggle.setAttribute('aria-pressed', String(document.documentElement.dataset.palette === 'catppuccin'));
-paletteToggle.addEventListener('click', () => {
-  const on = document.documentElement.dataset.palette !== 'catppuccin';
-  if (on) document.documentElement.dataset.palette = 'catppuccin'; else delete document.documentElement.dataset.palette;
-  paletteToggle.setAttribute('aria-pressed', String(on));
-  try { localStorage.setItem('palette', on ? 'catppuccin' : ''); } catch (_) { /* not persisted: fine */ }
-});
+const paletteToggles = document.querySelectorAll('.palette-toggle');
+const syncPalette = () => paletteToggles.forEach(b => b.setAttribute('aria-pressed', String(document.documentElement.dataset.palette === b.dataset.pick)));
+syncPalette();
+paletteToggles.forEach(b => b.addEventListener('click', () => {
+  const p = document.documentElement.dataset.palette === b.dataset.pick ? '' : b.dataset.pick;
+  if (p) document.documentElement.dataset.palette = p; else delete document.documentElement.dataset.palette;
+  syncPalette();
+  try { localStorage.setItem('palette', p); } catch (_) { /* not persisted: fine */ }
+}));
 
 // ---------------------------------------------------------------- add-video sheet
 // Native <dialog> handles Esc and focus trapping.
@@ -1522,8 +1701,8 @@ creditOpacity.addEventListener('input', () => { document.getElementById('creditO
 // ---------------------------------------------------------------- presets
 // shortcut: presets live in this browser's localStorage; move them to the server if they must follow you to other browsers.
 // Order matters: source_lang before translation_provider, tts_provider before tts_voice (their change handlers reset the next one).
-const PRESET_FIELDS = ['job_mode', 'video_height', 'source_lang', 'whisper_model', 'translation_provider', 'translateToggle',
-  'subtitle_font_size', 'coverBottom', 'flip', 'vertical', 'vertical_layout', 'show_source', 'credit_position', 'credit_style', 'credit_font', 'credit_opacity', 'dubToggle', 'background_volume', 'voice_volume',
+const PRESET_FIELDS = ['job_mode', 'video_height', 'skip_sponsors', 'source_lang', 'whisper_model', 'translation_provider', 'translateToggle',
+  'subtitle_font_size', 'coverBottom', 'flip', 'title_bar', 'vertical', 'vertical_layout', 'show_source', 'credit_position', 'credit_style', 'credit_font', 'credit_opacity', 'dubToggle', 'background_volume', 'voice_volume',
   'review_srt', 'separate_vocals', 'music_volume', 'tts_provider', 'tts_voice', 'clone_voice_name', 'whisper_device', 'translate_device',
   'separate_device', 'tts_device'];
 const presetSelect = document.getElementById('presetSelect');
@@ -1739,6 +1918,9 @@ form.addEventListener('submit', async event => {
     // The credit belongs to these videos; a typed name kept for the next batch would block the channel autofill.
     sourceCredit.value = '';
     delete sourceCredit.dataset.auto;
+    // Trim times belong to these videos too; kept, they silently cut the next one.
+    document.getElementById('trimStart').value = '';
+    document.getElementById('trimEnd').value = '';
     document.getElementById('titleTop').value = '';  // titles are per video, like the credit
     document.getElementById('titleBottom').value = '';
     addDialog.close();
@@ -1815,7 +1997,11 @@ function createRow(jobId) {
   });
   const editSubs = ctlButton('ctl-btn', 'edit_subs', 'edit_subs_title', () => openSrtEditor(article._job));
   const cut = ctlButton('ctl-btn', 'cut_video', 'cut_video_title', () => openCutDialog(article._job));
-  actions.append(chip, editSubs, cut, pause, resume, cancel, remove);
+  const rebuild = ctlButton('ctl-btn', 'rebuild', 'rebuild_title', btn => {
+    if (confirm(t('confirm_rebuild', { name: article._ui.name.textContent }))) control(jobId, 'rebuild', btn);
+  });
+  const openFolder = ctlButton('ctl-btn', 'open_folder', 'open_folder_title', btn => control(jobId, 'open', btn));
+  actions.append(chip, editSubs, cut, rebuild, openFolder, pause, resume, cancel, remove);
   head.append(title, actions);
 
   const progressTrack = document.createElement('div');
@@ -1824,10 +2010,6 @@ function createRow(jobId) {
   progressTrack.setAttribute('aria-valuemin', '0');
   progressTrack.setAttribute('aria-valuemax', '100');
   progressTrack.setAttribute('aria-valuenow', '0');
-  const progressBar = document.createElement('span');
-  progressBar.className = 'progress-bar';
-  const progressRest = document.createElement('span');
-  progressTrack.append(progressBar, progressRest);
 
   const line = document.createElement('p');
   line.className = 'jobline';
@@ -1841,7 +2023,7 @@ function createRow(jobId) {
   outputs.className = 'outputs';
 
   article.append(head, progressTrack, line, error, warn, outputs);
-  article._ui = { name, meta, chip, editSubs, cut, pause, resume, cancel, remove, progressBar, progressRest, progressTrack, line, error, warn, outputs };
+  article._ui = { name, meta, chip, editSubs, cut, rebuild, openFolder, pause, resume, cancel, remove, progressTrack, line, error, warn, outputs };
   applyI18n(article);
   return article;
 }
@@ -1883,6 +2065,9 @@ function updateRow(article, job) {
   // vi.srt can be edited whenever the worker is not on the job: a review stop, a pause, or after it ended.
   ui.editSubs.hidden = !(job.files?.vi_srt && (state === 'paused' || state === 'done' || state === 'error'));
   ui.cut.hidden = state !== 'done';
+  ui.rebuild.hidden = state !== 'done';
+  ui.openFolder.hidden = !job.files?.input;
+  ui.openFolder.disabled = false;  // control() leaves it disabled on success; the next poll frees it
   ui.cancel.hidden = state === 'done' || state === 'error';
   ui.remove.hidden = !ui.cancel.hidden;
   ui.pause.disabled = false;
@@ -1891,10 +2076,8 @@ function updateRow(article, job) {
   ui.remove.disabled = false;
 
   const progress = Math.max(0, Math.min(100, job.progress || 0));
-  const filled = Math.round(progress * PROGRESS_CELLS / 100);
-  ui.progressBar.textContent = '█'.repeat(filled);
-  ui.progressRest.textContent = '░'.repeat(PROGRESS_CELLS - filled);
   ui.progressTrack.setAttribute('aria-valuenow', String(progress));
+  ui.progressTrack.style.setProperty('--pct', progress + '%');
   ui.line.textContent = state === 'queued' ? t('st_waiting') : `${stepText(job)} · ${progress}%`;
 
   ui.error.textContent = job.error || '';
@@ -1934,6 +2117,17 @@ function updateRow(article, job) {
   }
 }
 
+// status filters (left column): paused jobs (incl. subtitle review) count as waiting
+const queueFilters = document.getElementById('queueFilters');
+const FILTER_OF = { running: 'running', queued: 'waiting', paused: 'waiting', done: 'done', error: 'error' };
+let queueFilter = 'all';
+queueFilters.addEventListener('click', event => {
+  const btn = event.target.closest('button[data-filter]');
+  if (!btn || btn.disabled) return;
+  queueFilter = btn.dataset.filter;
+  renderQueue(lastJobs);
+});
+
 function renderQueue(jobs) {
   lastJobs = jobs;
   const seen = new Set();
@@ -1958,6 +2152,17 @@ function renderQueue(jobs) {
       rowCache.delete(jobId);
     }
   });
+
+  const counts = { all: jobs.length, running: 0, waiting: 0, done: 0, error: 0 };
+  jobs.forEach(job => counts[FILTER_OF[job.status] || 'waiting']++);
+  if (!counts[queueFilter]) queueFilter = 'all';  // the filtered bucket emptied out: show everything again
+  queueFilters.querySelectorAll('button').forEach(btn => {
+    const f = btn.dataset.filter;
+    btn.querySelector('.count').textContent = counts[f];
+    btn.disabled = f !== 'all' && !counts[f];
+    btn.setAttribute('aria-pressed', String(f === queueFilter));
+  });
+  jobs.forEach(job => { rowCache.get(job.id).hidden = queueFilter !== 'all' && (FILTER_OF[job.status] || 'waiting') !== queueFilter; });
 
   queueCount.textContent = String(jobs.length);
   queueEmpty.hidden = jobs.length > 0;
@@ -1985,6 +2190,8 @@ function renderQueue(jobs) {
   clearDoneBtn.hidden = done.length === 0;
   clearDoneBtn.dataset.n = done.length;
   clearDoneBtn.textContent = t('clear_done', { n: done.length });
+  exportAllBtn.hidden = done.length === 0;
+  if (!exportAllBtn.disabled) exportAllBtn.textContent = t('export_all', { n: done.length });
 
   if (running) {
     const name = running.options?.original_stem || running.id;
@@ -2132,7 +2339,7 @@ function renderDetails(job) {
   if (mode === 'full') {
     kv.push(['k_lang', t(`lang_${o.source_lang || 'en'}`)]);
     kv.push(['k_whisper', o.subtitle_source === 'youtube' ? 'uploader subtitles' : `${o.whisper_model || 'small'} · ${o.whisper_device_used || o.whisper_device || 'cpu'}`]);
-    const providers = { google: 'Google', huggingface: 'Hy-MT2-1.8B', envit5: 'EnViT5' };
+    const providers = { google: 'Google', gemini: 'Gemini', huggingface: 'Hy-MT2-1.8B', envit5: 'EnViT5' };
     kv.push(['k_translate', o.translate === 'false' ? t('v_off') : providers[o.translation_provider] || o.translation_provider || '—']);
   }
   if (mode !== 'transform') {
@@ -2152,6 +2359,7 @@ function renderDetails(job) {
   const pic = [];
   if (mode !== 'transform' && o.subtitle_font_size) pic.push(t('v_font', { n: o.subtitle_font_size }));
   if (o.flip === 'true') pic.push(t('v_flip'));
+  if (o.title_bar === 'true' && o.vertical !== 'true') pic.push(o.title_vi ? `${t('v_title_bar')} “${o.title_vi}”` : t('v_title_bar'));
   if (o.vertical === 'true') pic.push([t(o.vertical_layout === 'crop' ? 'v_vertical_crop' : 'v_vertical'), o.title_top, o.title_bottom].filter(Boolean).map((s, i) => i ? `“${s}”` : s).join(' '));
   if (Number(o.cover_bottom) > 0) pic.push(t('v_blur', { n: pct(o.cover_bottom) }));
   if (o.show_source === 'true') pic.push(o.source_credit ? t('v_credit', { name: o.source_credit }) : t('v_credit_auto'));
@@ -2172,6 +2380,9 @@ const srtDialog = document.getElementById('srtDialog');
 const srtRows = document.getElementById('srtRows');
 const srtError = document.getElementById('srtError');
 const srtSaveBtn = document.getElementById('srtSaveBtn');
+const srtTitleField = document.getElementById('srtTitleField');
+const srtTitleInput = document.getElementById('srtTitleInput');
+const srtTitleSource = document.getElementById('srtTitleSource');
 const srtEditHelp = document.getElementById('srtEditHelp');
 let srtJobId = null;
 
@@ -2280,6 +2491,7 @@ async function openSrtEditor(job) {
   srtSaveBtn.dataset.i18n = rerender ? 'srt_save_redo' : 'srt_save_review';
   srtError.textContent = '';
   srtSummary.textContent = '';
+  srtTitleField.hidden = true;
   const loading = document.createElement('p');
   loading.className = 'field-help';
   loading.dataset.i18n = 'srt_loading';
@@ -2290,7 +2502,11 @@ async function openSrtEditor(job) {
   try {
     const res = await fetch(`/api/jobs/${job.id}/subtitles`);
     if (!res.ok) throw await apiError(res);
-    srtBlocks = (await res.json()).blocks;
+    const data = await res.json();
+    srtBlocks = data.blocks;
+    srtTitleField.hidden = data.title === null;  // null: this job has no title bar
+    srtTitleInput.value = data.title || '';
+    srtTitleSource.textContent = t('srt_title_source', { title: data.title_source });
     srtRows.replaceChildren(...srtBlocks.map(srtRow));
     lintSrt();
     filterSrt();
@@ -2305,8 +2521,9 @@ document.getElementById('srtForm').addEventListener('submit', async event => {
   srtSaveBtn.disabled = true;
   try {
     const texts = [...srtRows.querySelectorAll('textarea')].map(el => el.value);
+    const body = srtTitleField.hidden ? { texts } : { texts, title: srtTitleInput.value };
     const res = await fetch(`/api/jobs/${srtJobId}/subtitles`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ texts }),
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
     if (!res.ok) throw await apiError(res);
     srtDialog.close();
@@ -2354,6 +2571,10 @@ async function loadConfig() {
     const response = await fetch('/api/config');
     if (!response.ok) throw new Error('config');
     serverConfig = await response.json();
+    const geminiOption = translationProvider.querySelector('option[value="gemini"]');
+    geminiOption.disabled = !serverConfig.gemini_key;
+    geminiOption.title = serverConfig.gemini_key ? '' : t('help_gemini_nokey');
+    if (geminiOption.disabled && translationProvider.value === 'gemini') translationProvider.value = 'huggingface';
     updateTranslationProviderUi();
     updateTtsProviderUi();
   } catch (_error) {
@@ -2365,6 +2586,7 @@ async function loadConfig() {
 
 const TRANSLATION_UI = {
   google: ['help_google', 'note_google', 'GOOGLE TRANSLATE'],
+  gemini: ['help_gemini', 'note_gemini', 'GEMINI API'],
   envit5: ['help_envit5', 'note_envit5', 'ENVIT5 OFFLINE'],
   huggingface: ['help_hf', 'note_hf', 'HF MODEL'],
 };

@@ -35,6 +35,7 @@ video -> (cắt, tuỳ chọn) -> audio -> phụ đề (Whisper) -> dịch sang 
 - **Hàng đợi**: nhiều file hoặc cả playlist YouTube, chạy lần lượt; tạm dừng / tiếp tục / huỷ; tải tất cả kết quả thành file zip.
 - **Cắt bỏ một đoạn khỏi video đã xong**: nút `[cắt]` trên job đã xong bỏ đoạn từ điểm đầu đến điểm cuối khỏi các file kết quả rồi nối phần còn lại, không chạy lại nhận dạng, dịch hay lồng tiếng.
 - **Phụ đề có sẵn trên YouTube**: video có phụ đề do người đăng tải lên (đúng ngôn ngữ nguồn) thì app tải luôn và bỏ qua bước Whisper; phụ đề tự động của YouTube không dùng. Không áp dụng khi cắt video.
+- **Bỏ đoạn sponsor**: tick *cắt bỏ đoạn quảng cáo sponsor* dưới ô link để cắt các đoạn quảng cáo nhà tài trợ mà cộng đồng [SponsorBlock](https://sponsor.ajay.app) đã đánh dấu. Khi đó phụ đề có sẵn của video không dùng (sẽ lệch giờ); tuỳ chọn này bị bỏ qua khi cắt video hoặc dùng file `.srt` tải lên.
 - **Giao diện web**: tiếng Anh / tiếng Việt, sáng / tối.
 - **Không dùng API trả phí.**
 
@@ -233,7 +234,9 @@ Mức trộn mặc định: audio gốc 10%, giọng Việt 200%; đặt audio g
 - `GET|POST /api/clone-voices`, `DELETE /api/clone-voices/{name}`: giọng clone đã lưu
 - `POST /api/preview-voice`: đoạn giọng nghe thử
 
-Các trường chính của `POST /api/jobs`: `source_lang` (`en`/`zh`/`ja`), `whisper_model`, `whisper_device`, `translation_provider` (`huggingface`/`google`/`envit5`), `translate_device`, `translate`, `dub`, `tts_provider` (`vieneu`/`edge`), `tts_voice`, `tts_device`, `background_volume` (0–1), `voice_volume`, `separate_vocals` / `separate_device`, `music_file` / `music_volume` (0–1), `review_srt`, `subtitle_font_size`, `trim_start`, `trim_end`, `flip`, `cover_bottom` (0–0.4), `vertical` / `vertical_layout` (`fit`/`crop`) / `title_top` / `title_bottom` (≤ 40 ký tự), `show_source`, `source_credit`, `credit_position` (`tl`/`tr`/`bl`/`br`), `credit_style` (`outline`/`shadow`/`emboss`/`box`), `credit_font` (`sans`/`serif`/`mono`), `credit_opacity` (0.1–1), `clone_ref_audio` / `clone_voice_name`.
+Job đã xong: `[làm lại]` render lại video với code hiện tại (dùng lại phụ đề, bản dịch và giọng đọc); `[thư mục]` mở video thành phẩm trong trình quản lý file.
+
+Các trường chính của `POST /api/jobs`: `source_lang` (`en`/`zh`/`ja`), `whisper_model`, `whisper_device`, `translation_provider` (`huggingface`/`google`/`envit5`), `translate_device`, `translate`, `dub`, `tts_provider` (`vieneu`/`edge`), `tts_voice`, `tts_device`, `background_volume` (0–1), `voice_volume`, `separate_vocals` / `separate_device`, `music_file` / `music_volume` (0–1), `review_srt`, `subtitle_font_size`, `trim_start`, `trim_end`, `flip`, `cover_bottom` (0–0.4), `vertical` / `vertical_layout` (`fit`/`crop`) / `title_top` / `title_bottom` (≤ 40 ký tự), `title_bar` (dải kiểu cuộn phim ở trên ghi tiêu đề video đã dịch), `show_source`, `source_credit`, `credit_position` (`tl`/`tr`/`bl`/`br`), `credit_style` (`outline`/`shadow`/`emboss`/`box`), `credit_font` (`sans`/`serif`/`mono`), `credit_opacity` (0.1–1), `clone_ref_audio` / `clone_voice_name`.
 
 ## Câu hỏi thường gặp
 

@@ -27,16 +27,17 @@ video -> (optional cut) -> audio -> subtitles (Whisper) -> translate to Vietname
 ## Features
 
 - **Speech-to-text**: Faster-Whisper on GPU (falls back to CPU), source language English, Chinese or Japanese.
-- **Translation**: HuggingFace Hy-MT2-1.8B (offline, 4-bit, default), Google Translate (online, free), or EnViT5 (offline, English only).
+- **Translation**: HuggingFace Hy-MT2-1.8B (offline, 4-bit, default), Google Translate (online, free), Gemini API (online, your own key), or EnViT5 (offline, English only).
 - **Voice-over**: VieNeu-TTS v3 Turbo (offline, 23 Vietnamese voices, voice cloning, default) or Edge-TTS (online, 2 voices). Clips are fitted to the subtitle timing automatically.
 - **Fix the translation**: tick *stop after translating* and the job waits after translation; `[edit subs]` opens every line next to the original, saving continues to the voice-over. Works on finished jobs too: only the edited lines are voiced again. The editor flags lines to check (untranslated, a dropped number, a name kept in one line but changed in another, the same source line translated two ways, too many characters for the time slot) and can show only those.
 - **Keep the music**: optional vocal removal (Demucs `htdemucs`, ~80 MB model, fits a 4 GB GPU) drops the original voice and keeps the music/effects under the Vietnamese voice-over.
 - **Add music**: upload your own track (mp3, wav, m4a…); it loops under the whole voice-over at its own level.
 - **Video**: burned-in Vietnamese subtitles (NVENC when available), soft-subtitle MP4, optional cut (start/end time), horizontal flip, a blur band to hide the source video's own subtitles, a "Cre: <channel>" source credit, and a vertical 9:16 layout for Reels/Shorts (the whole picture on a blurred background, or cropped to 4:5 in the middle; a title band above and a line below).
 - **Subtitles only**: untick the voice-over option to get burned Vietnamese subtitles over the original audio.
-- **Batch queue**: many files or a whole YouTube playlist, processed one by one; pause / resume / cancel; download all results as a zip.
+- **Batch queue**: many files or a whole YouTube playlist, processed one by one; pause / resume / cancel; download all results as a zip, or **→ Downloads all** to copy every finished video to `~/Downloads/ViVidDubber-<today>/` (videos exported on an earlier day are skipped).
 - **Cut a part out of a finished video**: `[cut]` on a finished job removes a start–end range from its output files and joins the rest, without re-running recognition, translation or dubbing.
 - **YouTube's own subtitles**: when a video has uploader-provided subtitles in the source language, they are downloaded with it and Whisper is skipped (auto captions are not used; not for trimmed jobs).
+- **Cut out sponsors**: tick *cut out sponsor segments* under the link box to drop the paid-sponsor parts that [SponsorBlock](https://sponsor.ajay.app) users marked on the video. The video's own subtitles are then not used (they would be out of sync), and the option is ignored for trimmed jobs and uploaded `.srt` files.
 - **Web UI**: English / Vietnamese interface, dark / light theme.
 - **No paid APIs.**
 
@@ -144,24 +145,41 @@ Each model gets its own `models--<org>--<name>/` folder, e.g. `models--Systran--
 
 | Language | Whisper | Translation |
 |---|---|---|
-| English (default) | ✔ | Hy-MT2, Google, EnViT5 |
-| Chinese | ✔ | Hy-MT2, Google |
-| Japanese | ✔ | Hy-MT2, Google |
+| English (default) | ✔ | Hy-MT2, Google, Gemini, EnViT5 |
+| Chinese | ✔ | Hy-MT2, Google, Gemini |
+| Japanese | ✔ | Hy-MT2, Google, Gemini |
 
 For Chinese and Japanese, Whisper gets a punctuation prompt on every 30 s window (without it, it drops all punctuation and writes Traditional Chinese), and sentences are cut at `。？！` with shorter length limits. EnViT5 only translates from English; the UI disables it for other languages.
 
 ## Translation models — which one?
 
-| | Hy-MT2-1.8B (default) | Google Translate | EnViT5 |
-|---|---|---|---|
-| **API key** | None | None | None |
-| **Internet while running** | No | Yes | No |
-| **Download size** | ~3.5 GB | 0 | ~2.1 GB |
-| **VRAM** | ~1.2 GB (4-bit) | — | GPU optional |
-| **Quality** | Best | Good | OK |
-| **Source languages** | EN, ZH, JA | EN, ZH, JA | EN only |
+| | Hy-MT2-1.8B (default) | Google Translate | Gemini API | EnViT5 |
+|---|---|---|---|---|
+| **API key** | None | None | `GEMINI_API_KEY` | None |
+| **Internet while running** | No | Yes | Yes | No |
+| **Download size** | ~3.5 GB | 0 | 0 | ~2.1 GB |
+| **VRAM** | ~1.2 GB (4-bit) | — | — | GPU optional |
+| **Quality** | Best | Good | Context-aware | OK |
+| **Source languages** | EN, ZH, JA | EN, ZH, JA | EN, ZH, JA | EN only |
 
 The offline translator stays loaded between jobs, so only the first job pays the load time.
+
+### Gemini API
+
+Get a free key at <https://aistudio.google.com/apikey>, then start the server with it:
+
+```bash
+GEMINI_API_KEY=your-key uv run python app.py
+```
+
+Without the key the UI greys out the Gemini option. Lines go out ~60 per request in file order, so the model sees the surrounding lines. When a model is overloaded (HTTP 503 "high demand") or rate-limited (429), the request moves on to the next model in the fallback list, with backoff for ~90 s in total; a bad key fails the job right away.
+
+| Variable | Default | Description |
+|---|---|---|
+| `GEMINI_API_KEY` | — | Required for the Gemini provider |
+| `GEMINI_MODEL` | `gemini-flash-latest` | Any `generateContent` model, e.g. `gemini-flash-lite-latest` |
+| `GEMINI_FALLBACK_MODELS` | `gemini-flash-lite-latest` | Tried in turn when the main model is overloaded; unknown names are skipped |
+| `GEMINI_BATCH_SIZE` | `60` | Subtitle lines per request |
 
 ### Hy-MT2-1.8B
 
@@ -234,7 +252,9 @@ Default mix: original audio at 10 %, Vietnamese voice at 200 %; set original aud
 - `GET|POST /api/clone-voices`, `DELETE /api/clone-voices/{name}`: saved clone voices
 - `POST /api/preview-voice`: short voice sample
 
-Main `POST /api/jobs` fields: `job_mode` (`full` default; `srt` = skip transcription/translation and dub from an uploaded `srt_file` (Vietnamese SRT drives both subtitles and voice-over); `transform` = flip/blur/credit/cut only), `source_lang` (`en`/`zh`/`ja`), `whisper_model`, `whisper_device`, `translation_provider` (`huggingface`/`google`/`envit5`), `translate_device`, `translate`, `dub`, `tts_provider` (`vieneu`/`edge`), `tts_voice`, `tts_device`, `background_volume` (0–1), `voice_volume`, `separate_vocals` / `separate_device`, `music_file` / `music_volume` (0–1), `review_srt`, `subtitle_font_size`, `trim_start`, `trim_end`, `flip`, `cover_bottom` (0–0.4), `vertical` / `vertical_layout` (`fit`/`crop`) / `title_top` / `title_bottom` (≤ 40 chars), `show_source`, `source_credit`, `credit_position` (`tl`/`tr`/`bl`/`br`), `credit_style` (`outline`/`shadow`/`emboss`/`box`), `credit_font` (`sans`/`serif`/`mono`), `credit_opacity` (0.1–1), `clone_ref_audio` / `clone_voice_name`.
+Finished jobs: `[rebuild]` renders the videos again with the current code (subtitles, translation and voice are reused); `[folder]` shows the finished video in your file manager.
+
+Main `POST /api/jobs` fields: `job_mode` (`full` default; `srt` = skip transcription/translation and dub from an uploaded `srt_file` (Vietnamese SRT drives both subtitles and voice-over); `transform` = flip/blur/credit/cut only), `source_lang` (`en`/`zh`/`ja`), `whisper_model`, `whisper_device`, `translation_provider` (`huggingface`/`google`/`envit5`), `translate_device`, `translate`, `dub`, `tts_provider` (`vieneu`/`edge`), `tts_voice`, `tts_device`, `background_volume` (0–1), `voice_volume`, `separate_vocals` / `separate_device`, `music_file` / `music_volume` (0–1), `review_srt`, `subtitle_font_size`, `trim_start`, `trim_end`, `flip`, `cover_bottom` (0–0.4), `vertical` / `vertical_layout` (`fit`/`crop`) / `title_top` / `title_bottom` (≤ 40 chars), `title_bar` (film-strip bar on top with the translated video title), `show_source`, `source_credit`, `credit_position` (`tl`/`tr`/`bl`/`br`), `credit_style` (`outline`/`shadow`/`emboss`/`box`), `credit_font` (`sans`/`serif`/`mono`), `credit_opacity` (0.1–1), `clone_ref_audio` / `clone_voice_name`.
 
 ## FAQ
 

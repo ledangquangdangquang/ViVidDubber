@@ -56,7 +56,46 @@ def test_subtitle_error_retries_without_subtitles():
             del sys.modules["yt_dlp"]
 
 
+def test_sponsorblock_error_keeps_the_video():
+    class DownloadError(Exception):
+        pass
+
+    calls = []
+
+    class FakeYDL:
+        def __init__(self, opts):
+            self.opts = opts
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def extract_info(self, url, download):
+            keys = [p["key"] for p in self.opts["postprocessors"]]
+            calls.append(keys)
+            if "SponsorBlock" in keys:
+                raise DownloadError("ERROR: Postprocessing: Unable to communicate with SponsorBlock API: timed out")
+            Path(self.opts["outtmpl"].replace("%(ext)s", "mp4")).write_bytes(b"x")
+            return {"title": "t", "channel": "c"}
+
+    real = sys.modules.get("yt_dlp")
+    sys.modules["yt_dlp"] = NS(YoutubeDL=FakeYDL, utils=NS(DownloadError=DownloadError))
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            path, _, _ = download_video("https://youtu.be/xxxxxxxxxxx", Path(d), skip_sponsors=True)
+            assert path.name == "input.mp4"
+        assert calls == [["SponsorBlock", "ModifyChapters"], []]
+    finally:
+        if real is not None:
+            sys.modules["yt_dlp"] = real
+        else:
+            del sys.modules["yt_dlp"]
+
+
 if __name__ == "__main__":
     test_partial_subtitles_are_ignored()
     test_subtitle_error_retries_without_subtitles()
+    test_sponsorblock_error_keeps_the_video()
     print("ok")

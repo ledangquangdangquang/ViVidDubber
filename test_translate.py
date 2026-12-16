@@ -36,7 +36,73 @@ def test_count_mismatch_falls_back_per_line():
     assert [b.text for b in out] == ["ONE", "THREE", "TWO2"]
 
 
+def test_gemini_file_order_and_errors():
+    import io, json, urllib.error, urllib.request
+    from pipeline.translate import GeminiTranslator, TranslationError
+
+    sent = []
+
+    def fake_urlopen(req, timeout):
+        sent.append(req)
+        prompt = json.loads(req.data)["contents"][0]["parts"][0]["text"]
+        lines = json.loads(prompt[prompt.index("["):])
+        reply = {"candidates": [{"content": {"parts": [{"text": json.dumps([l.upper() for l in lines])}]}}]}
+        return io.BytesIO(json.dumps(reply).encode())
+
+    real = urllib.request.urlopen
+    urllib.request.urlopen = fake_urlopen
+    try:
+        tr = GeminiTranslator(api_key="k", model="m")
+        out = tr.translate_blocks(_blocks("a much longer line", "hi", "yo"), batch_size=2)
+        assert [b.text for b in out] == ["A MUCH LONGER LINE", "HI", "YO"]
+        first = json.loads(sent[0].data)["contents"][0]["parts"][0]["text"]
+        assert '["a much longer line", "hi"]' in first  # file order, not length order
+        assert sent[0].get_header("X-goog-api-key") == "k"
+
+        def denied(req, timeout):
+            raise urllib.error.HTTPError(req.full_url, 400, "bad", {}, io.BytesIO(b"API key not valid"))
+
+        urllib.request.urlopen = denied
+        try:
+            tr.translate_blocks(_blocks("x"))
+            raise AssertionError("expected TranslationError")
+        except TranslationError as e:
+            assert "API key not valid" in str(e)
+    finally:
+        urllib.request.urlopen = real
+
+
+def test_gemini_falls_back_when_overloaded():
+    import io, json, time, urllib.error, urllib.request
+    from pipeline.translate import GeminiTranslator
+
+    hits = []
+
+    def fake_urlopen(req, timeout):
+        model = req.full_url.split("/models/")[1].split(":")[0]
+        hits.append(model)
+        if model == "busy":
+            raise urllib.error.HTTPError(req.full_url, 503, "high demand", {}, io.BytesIO(b"{}"))
+        if model == "gone":
+            raise urllib.error.HTTPError(req.full_url, 404, "not found", {}, io.BytesIO(b"{}"))
+        reply = {"candidates": [{"content": {"parts": [{"text": json.dumps(["OK"])}]}}]}
+        return io.BytesIO(json.dumps(reply).encode())
+
+    real, real_sleep = urllib.request.urlopen, time.sleep
+    urllib.request.urlopen, time.sleep = fake_urlopen, lambda s: None
+    try:
+        tr = GeminiTranslator(api_key="k", model="busy")
+        tr.models = ["busy", "gone", "fine"]
+        out = tr.translate_blocks(_blocks("a", "b"), batch_size=1)
+        assert [b.text for b in out] == ["OK", "OK"]
+        assert hits == ["busy", "gone", "fine", "fine"]  # 404 dropped, working model sticks for batch 2
+    finally:
+        urllib.request.urlopen, time.sleep = real, real_sleep
+
+
 if __name__ == "__main__":
+    test_gemini_falls_back_when_overloaded()
     test_sorted_batches_keep_original_order()
     test_count_mismatch_falls_back_per_line()
+    test_gemini_file_order_and_errors()
     print("ok")

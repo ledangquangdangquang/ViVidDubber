@@ -11,9 +11,11 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
+import traceback
 import uuid
 import zipfile
 
@@ -37,7 +39,7 @@ from pipeline.media import CREDIT_FONTS, CREDIT_POSITIONS, CREDIT_STYLES, TITLE_
 from pipeline.separate import separate_background
 from pipeline.subtitle import SubtitleBlock, parse_srt, split_for_display, srt_time_to_seconds, write_srt
 from pipeline.transcribe import FasterWhisperTranscriber, regroup_cues
-from pipeline.translate import EnViT5Translator, GoogleTranslator, HuggingFaceTranslator
+from pipeline.translate import EnViT5Translator, GeminiTranslator, GoogleTranslator, HuggingFaceTranslator
 from pipeline.tts import DUB_PHASES, EdgeTTSEngine, VieNeuTTS, create_vietnamese_dub
 
 PREVIEW_TEXT = "Xin chào, đây là bản nghe thử giọng đọc tiếng Việt."
@@ -200,6 +202,19 @@ def _set_job(job_id: str, **updates) -> None:
     _save_jobs()
 
 
+_COLOR = sys.stdout.isatty() and not os.environ.get("NO_COLOR")  # no escape codes in a piped/redirected log
+_LOG_COLORS = {"▶": "36", "✓": "32", "↷": "2", "⏸": "33", "✗": "31", "■": "1;32"}
+
+
+def _log(job_id: str, message: str) -> None:
+    stamp, tag = time.strftime('%H:%M:%S'), f"[job {job_id[:8]}]"
+    if _COLOR:
+        code = _LOG_COLORS.get(message[:1], "0")
+        print(f"\033[2m{stamp}\033[0m \033[35m{tag}\033[0m \033[{code}m{message}\033[0m", flush=True)
+    else:
+        print(f"{stamp} {tag} {message}", flush=True)
+
+
 def _set_step(job_id: str, step: str, progress: int) -> None:
     now = time.time()
     with JOBS_LOCK:
@@ -207,6 +222,9 @@ def _set_step(job_id: str, step: str, progress: int) -> None:
         if job._current_step_start > 0 and job.step != "Waiting":  # time in the queue is not processing time
             elapsed = now - job._current_step_start
             job.step_timings[job.step] = round(elapsed, 1)
+            _log(job_id, f"✓ {job.step} ({elapsed:.1f}s)")
+        if step != "Done":
+            _log(job_id, f"▶ {step} [{progress}%]")
         job.step = step
         job.progress = progress
         job._current_step_start = now
@@ -225,15 +243,18 @@ def _add_file(job_id: str, kind: str, path: Path) -> None:
 def _begin_step(job_id: str, step: str, progress: int, done_path: Path | None = None) -> str | None:
     """Mark a step as starting. Returns None=run it, False=skip (already done), 'pause'=paused, 'cancel'=cancelled."""
     if done_path is not None and done_path.exists():
+        _log(job_id, f"↷ {step}: skipped, {done_path.name} already exists")
         return False
     _set_step(job_id, step, progress)
     with JOBS_LOCK:
         job = JOBS[job_id]
         if job.cancel_requested:
+            _log(job_id, f"✗ cancelled before {step}")
             return "cancel"
         if job.pause_requested:
             job.status = "paused"
             job.paused_step = step
+            _log(job_id, f"⏸ paused before {step}")
             result = "pause"
         else:
             job.current_output = str(done_path or "")
@@ -361,6 +382,14 @@ def design_tokens():
     return FileResponse(_DIR / "tokens.css", media_type="text/css", headers={"Cache-Control": "no-cache"})
 
 
+@app.get("/fonts/{name}")
+def font_file(name: str):
+    path = _DIR / "assets" / "fonts" / Path(name).name  # basename only: no path traversal
+    if path.suffix != ".woff2" or not path.is_file():
+        raise HTTPException(404)
+    return FileResponse(path, media_type="font/woff2", headers={"Cache-Control": "max-age=604800"})
+
+
 @app.get("/favicon.ico")
 def favicon():
     return FileResponse(_DIR / "assets" / "favicon.svg", media_type="image/svg+xml")
@@ -378,7 +407,11 @@ def favicon_badge_svg():
 
 @app.get("/api/config")
 def config():
-    return {"ok": True, "translation_providers": ["google", "huggingface", "envit5"]}
+    return {
+        "ok": True,
+        "translation_providers": ["google", "gemini", "huggingface", "envit5"],
+        "gemini_key": bool(os.environ.get("GEMINI_API_KEY")),
+    }
 
 
 @app.get("/api/stats")
@@ -532,6 +565,7 @@ async def create_job(
     music_volume: float = Form(0.15),
     separate_device: str = Form("cuda"),
     review_srt: str = Form("false"),
+    skip_sponsors: str = Form("false"),
     flip: str = Form("false"),
     cover_bottom: float = Form(0.0),
     show_source: str = Form("false"),
@@ -542,6 +576,7 @@ async def create_job(
     credit_opacity: float = Form(1.0),
     vertical: str = Form("false"),
     vertical_layout: str = Form("fit"),
+    title_bar: str = Form("false"),
     title_top: str = Form(""),
     title_bottom: str = Form(""),
     trim_start: str = Form(""),
@@ -553,8 +588,10 @@ async def create_job(
         raise HTTPException(status_code=400, detail="Unsupported subtitle export mode.")
     if job_mode not in {"full", "transform", "srt"}:
         raise HTTPException(status_code=400, detail="Unsupported job mode.")
-    if translation_provider not in {"google", "envit5", "huggingface"}:
+    if translation_provider not in {"google", "gemini", "envit5", "huggingface"}:
         raise HTTPException(status_code=400, detail="Unsupported translation provider.")
+    if translation_provider == "gemini" and not os.environ.get("GEMINI_API_KEY"):
+        raise HTTPException(status_code=400, detail="Chưa có GEMINI_API_KEY: đặt biến môi trường rồi khởi động lại server.")
     if video_height not in {360, 480, 720, 1080}:
         raise HTTPException(status_code=400, detail="Unsupported video resolution.")
     if source_lang not in {"en", "zh", "ja"}:
@@ -608,7 +645,7 @@ async def create_job(
         dub = "false"
         translate = "false"
         export_mode = "burn"
-        if flip != "true" and show_source != "true" and cover_bottom <= 0 and vertical != "true" and not trim_start and not trim_end:
+        if flip != "true" and show_source != "true" and cover_bottom <= 0 and vertical != "true" and title_bar != "true" and not trim_start and not trim_end:
             raise HTTPException(status_code=400, detail="Transform không có gì để làm: bật flip, cre, làm mờ, video dọc hoặc cắt đoạn.")
     elif job_mode == "srt":
         translate = "false"
@@ -680,6 +717,7 @@ async def create_job(
             "music_audio": music_path,
             "music_volume": str(max(0.0, min(1.0, music_volume))),
             "review_srt": "true" if review_srt == "true" else "false",
+            "skip_sponsors": "true" if skip_sponsors == "true" else "false",
             "flip": flip,
             "cover_bottom": str(max(0.0, min(0.4, cover_bottom))),
             "show_source": show_source,
@@ -690,6 +728,7 @@ async def create_job(
             "credit_opacity": str(max(0.1, min(1.0, credit_opacity))),
             "vertical": vertical,
             "vertical_layout": vertical_layout,
+            "title_bar": "true" if title_bar == "true" else "false",
             "title_top": title_top,
             "title_bottom": title_bottom,
             "trim_start": trim_start,
@@ -705,6 +744,54 @@ async def create_job(
 
     _enqueue_job(job_id)
     return _job_payload(state)
+
+
+# "→ Downloads all" copies run in a thread (a big batch takes minutes); the UI polls GET for progress.
+_EXPORT = {"running": False, "done": 0, "total": 0, "copied": 0, "skipped": 0, "folders": [], "error": None}
+_EXPORT_LOCK = threading.Lock()
+
+
+@app.post("/api/jobs/export-done")
+def export_done():
+    """Start copying the final video (burned > dub > soft) of every finished job to ~/Downloads/ViVidDubber-<today>/."""
+    with JOBS_LOCK:
+        done = [j for j in JOBS.values() if j.status == "done"]
+    todo = []
+    for job in done:
+        kind = next((k for k in ("output_burned_video", "output_dubbed_video", "output_video")
+                     if Path(job.files.get(k, "")).is_file()), None)
+        if kind:
+            todo.append((job, kind, Path(job.files[kind])))
+    with _EXPORT_LOCK:
+        if _EXPORT["running"]:  # a second click while copying just shows the running export
+            return dict(_EXPORT)
+        _EXPORT.update(running=True, done=0, total=len(todo), copied=0, skipped=0, folders=[], error=None)
+    threading.Thread(target=_export_all, args=(todo,), name="export-done", daemon=True).start()
+    return dict(_EXPORT)
+
+
+@app.get("/api/jobs/export-done")
+def export_status():
+    with _EXPORT_LOCK:
+        return dict(_EXPORT)
+
+
+def _export_all(todo: list[tuple[JobState, str, Path]]) -> None:
+    folders = set()
+    try:
+        for job, kind, path in todo:
+            dest, new = _export_output(job, kind, path)
+            folders.add(str(dest.parent))
+            with _EXPORT_LOCK:
+                _EXPORT["done"] += 1
+                _EXPORT["copied" if new else "skipped"] += 1
+                _EXPORT["folders"] = sorted(folders)
+    except Exception as exc:  # e.g. disk full: the UI shows it instead of a bar stuck forever
+        with _EXPORT_LOCK:
+            _EXPORT["error"] = str(exc)
+    finally:
+        with _EXPORT_LOCK:
+            _EXPORT["running"] = False
 
 
 @app.get("/api/jobs/download-all")
@@ -895,14 +982,18 @@ def get_subtitles(job_id: str):
     vi_srt, original_srt = _subtitle_paths(job_id)
     # Translation keeps every timestamp, so the source line is found by its slot (none in .srt mode).
     source = {(b.start, b.end): b.text for b in parse_srt(original_srt.read_text(encoding="utf-8"))} if original_srt.is_file() else {}
+    opts = JOBS[job_id].options
     return {"blocks": [
         {"start": b.start, "end": b.end, "text": b.text, "source": source.get((b.start, b.end), "")}
         for b in parse_srt(vi_srt.read_text(encoding="utf-8"))
-    ]}
+    ], "title": opts.get("title_vi", "") if _title_bar_on(opts) else None, "title_source": opts.get("original_stem", "")}
+
+
+TITLE_BAR_MAX_CHARS = 150
 
 
 @app.post("/api/jobs/{job_id}/subtitles")
-def save_subtitles(job_id: str, texts: list[str] = Body(..., embed=True)):
+def save_subtitles(job_id: str, texts: list[str] = Body(..., embed=True), title: str | None = Body(None)):
     """Rewrite vi.srt's texts (timestamps stay) and queue the job: a review stop continues to the dub; a finished
     job renders again from the mux step, and the TTS cache (keyed by text) re-voices only the edited lines."""
     vi_srt, _ = _subtitle_paths(job_id)
@@ -913,19 +1004,21 @@ def save_subtitles(job_id: str, texts: list[str] = Body(..., embed=True)):
     for i, text in enumerate(texts, 1):
         if not text or len(text) > 500:
             raise HTTPException(status_code=400, detail=f"Dòng {i}: {'trống' if not text else 'dài quá 500 ký tự'}.")
+    title = " ".join(title.split()) if isinstance(title, str) else None  # a direct call (tests) gets the Body default
+    if title and len(title) > TITLE_BAR_MAX_CHARS:
+        raise HTTPException(status_code=400, detail=f"Tiêu đề dài quá {TITLE_BAR_MAX_CHARS} ký tự.")
     with JOBS_LOCK:
         job = JOBS[job_id]
         if job.status in {"queued", "running"}:
             raise HTTPException(status_code=409, detail="Job đang chạy hoặc đang chờ; dừng nó trước khi sửa phụ đề.")
         vi_srt.write_text(write_srt([SubtitleBlock(b.index, b.start, b.end, t) for b, t in zip(blocks, texts)]), encoding="utf-8")
         if job.status in {"done", "error"}:  # render again: drop every output built from the old subtitles
-            for kind in _OUTPUT_KINDS:
-                if kind in job.files:
-                    Path(job.files.pop(kind)).unlink(missing_ok=True)
-            (vi_srt.parent / "burned_video_only.mp4").unlink(missing_ok=True)
-            for key in ("cut_start", "cut_end", "cut_pending"):  # the new render is the whole video again
-                job.options.pop(key, None)
-            job.options["redub"] = "true"
+            _drop_outputs(job)
+        if title is not None and _title_bar_on(job.options):
+            if title:
+                job.options["title_vi"] = title
+            else:  # empty: translate the video title again
+                job.options.pop("title_vi", None)
         job.options.pop("review_pending", None)
         job.options["reviewed"] = "true"
         job.status, job.step, job.error, job.progress = "queued", "Waiting", None, 0
@@ -937,6 +1030,67 @@ def save_subtitles(job_id: str, texts: list[str] = Body(..., embed=True)):
 
 
 _OUTPUT_KINDS = ("output_video", "output_dubbed_video", "output_burned_video")
+
+
+def _job_folder(job: JobState) -> Path:
+    return Path(job.files["input"]).parent if job.files.get("input") else _JOBS_DIR / job.id
+
+
+def _drop_outputs(job: JobState) -> None:
+    """Delete the output videos so the next run renders them again; every earlier step is skipped by its existing
+    file and the TTS cache re-voices only changed lines. Call under JOBS_LOCK."""
+    for kind in _OUTPUT_KINDS:
+        if kind in job.files:
+            Path(job.files.pop(kind)).unlink(missing_ok=True)
+    (_job_folder(job) / "burned_video_only.mp4").unlink(missing_ok=True)
+    for key in ("cut_start", "cut_end", "cut_pending"):  # the new render is the whole video again
+        job.options.pop(key, None)
+    job.options["redub"] = "true"  # no stats.json row: the timings would not be a full run
+
+
+@app.post("/api/jobs/{job_id}/rebuild")
+def rebuild_job(job_id: str):
+    """Render a finished job's videos again with the current code (e.g. a new title bar or burn look)."""
+    with JOBS_LOCK:
+        job = JOBS.get(job_id)
+        if not job:
+            raise HTTPException(status_code=404, detail="Job not found")
+        if job.status != "done":
+            raise HTTPException(status_code=409, detail="Chỉ làm lại được job đã xong.")
+        _drop_outputs(job)
+        job.status, job.step, job.error, job.progress = "queued", "Waiting", None, 0
+        job.pause_requested = False
+        job.updated_at = time.time()
+    _save_jobs()
+    _enqueue_job(job_id)
+    return {"ok": True, "status": "queued"}
+
+
+@app.post("/api/jobs/{job_id}/open")
+def open_job_folder(job_id: str):
+    """Show the job's final video (or its folder) in the desktop file manager: server and browser share this machine."""
+    with JOBS_LOCK:
+        job = JOBS.get(job_id)
+        if not job:
+            raise HTTPException(status_code=404, detail="Job not found")
+        final = next((Path(job.files[k]) for k in ("output_burned_video", "output_dubbed_video", "output_video")
+                      if Path(job.files.get(k, "")).is_file()), None)
+        folder = _job_folder(job)
+    if not folder.is_dir():
+        raise HTTPException(status_code=404, detail="Job không còn thư mục.")
+    try:
+        if sys.platform == "win32":
+            subprocess.Popen(["explorer", f"/select,{final}"] if final else ["explorer", str(folder)])
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", "-R", str(final)] if final else ["open", str(folder)])
+        elif not (final and subprocess.run(  # freedesktop "show this file" (Nautilus, Dolphin, Nemo, Thunar…)
+                ["dbus-send", "--session", "--dest=org.freedesktop.FileManager1", "--type=method_call",
+                 "/org/freedesktop/FileManager1", "org.freedesktop.FileManager1.ShowItems",
+                 f"array:string:{final.resolve().as_uri()}", "string:"], capture_output=True, timeout=5).returncode == 0):
+            subprocess.Popen(["xdg-open", str(folder)])
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise HTTPException(status_code=500, detail=f"Không mở được trình quản lý file: {exc}")
+    return {"ok": True, "path": str(final or folder)}
 
 
 def _time_seconds(value: str) -> float:
@@ -1009,7 +1163,7 @@ def _download_name(job: JobState, kind: str, path: Path) -> str:
 
 @app.post("/api/jobs/{job_id}/export/{kind}")
 def export_file(job_id: str, kind: str):
-    """Copy an output straight from the job dir to ~/Downloads/<channel>/ (server and browser share this machine)."""
+    """Copy an output straight from the job dir to ~/Downloads/ViVidDubber-<today>/ (server and browser share this machine)."""
     with JOBS_LOCK:
         job = JOBS.get(job_id)
         if not job:
@@ -1017,13 +1171,27 @@ def export_file(job_id: str, kind: str):
         path = Path(job.files.get(kind, ""))
     if not path.is_file():
         raise HTTPException(status_code=404, detail="File not ready")
+    return {"ok": True, "path": str(_export_output(job, kind, path)[0])}
 
-    folder = (job.options.get("source_credit") or job.options.get("source_channel") or "").replace("/", "-").strip(". ")
-    dest_dir = Path.home() / "Downloads" / (folder or "ViVidDubber")
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    dest = dest_dir / _download_name(job, kind, path)
-    shutil.copy2(path, dest)
-    return {"ok": True, "path": str(dest)}
+
+def _export_output(job: JobState, kind: str, path: Path) -> tuple[Path, bool]:
+    """Copy one output to ~/Downloads/ViVidDubber-<today>/. Returns (dest, copied). The same file name at the
+    same size in any earlier ViVidDubber-<date> folder counts as exported, so a re-click only copies new videos."""
+    downloads = Path.home() / "Downloads"
+    name, size = _download_name(job, kind, path), path.stat().st_size
+    for day_dir in sorted(downloads.glob("ViVidDubber-*")):
+        if (day_dir / name).is_file() and (day_dir / name).stat().st_size == size:
+            return day_dir / name, False
+    dest = downloads / f"ViVidDubber-{time.strftime('%Y-%m-%d')}" / name
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.unlink(missing_ok=True)  # a re-rendered video (different size) replaces today's copy
+    try:
+        # Same disk: a hard link is instant and takes no extra space (copying a 9 GB livestream took minutes).
+        # Safe because outputs are never rewritten in place: a re-render deletes them, a cut renames over them.
+        os.link(path, dest)
+    except OSError:  # another disk (EXDEV) or a filesystem without hard links
+        shutil.copy2(path, dest)
+    return dest, True
 
 
 def _youtube_subtitles(job_dir: Path, source_lang: str, duration: float) -> list[SubtitleBlock]:
@@ -1054,6 +1222,40 @@ def _vertical_args(opts: dict) -> dict:
             "title_top": opts.get("title_top", ""), "title_bottom": opts.get("title_bottom", "")}
 
 
+def _make_translator(opts: dict):
+    provider = opts.get("translation_provider", "google")
+    if provider == "envit5":
+        return EnViT5Translator(device=opts.get("translate_device", "cpu"))
+    if provider == "gemini":
+        return GeminiTranslator()
+    if provider == "huggingface":
+        return HuggingFaceTranslator(device=opts.get("translate_device", "cpu"))
+    return GoogleTranslator()
+
+
+def _title_bar_on(opts: dict) -> bool:
+    return opts.get("title_bar") == "true" and opts.get("vertical") != "true" and opts.get("export_mode") == "burn"
+
+
+def _title_bar_args(job_id: str, opts: dict) -> dict:
+    """burn_subtitles kwarg for the title bar: the video title, translated once and kept in the job options
+    (`title_vi`, which the subtitle editor can overwrite)."""
+    if not _title_bar_on(opts):
+        return {}
+    if not opts.get("title_vi"):
+        title = opts.get("original_stem", "")
+        try:
+            block = SubtitleBlock(1, "00:00:00,000", "00:00:01,000", title)
+            out = _make_translator(opts).translate_blocks([block], source_lang=opts.get("source_lang", "en"),
+                                                          target_lang=opts.get("target_lang", "vi"))
+            title = (out[0].text.strip() if out else "") or title
+        except Exception as exc:  # the bar then shows the original title; the burn itself must not fail over it
+            _log(job_id, f"title bar: translation failed, keeping the original title ({exc})")
+        opts["title_vi"] = title
+        _set_job(job_id, options=dict(opts))
+    return {"title_bar": opts["title_vi"]}
+
+
 def _run_job(job_id: str) -> None:
     with JOBS_LOCK:
         job = JOBS[job_id]
@@ -1069,6 +1271,8 @@ def _run_job(job_id: str) -> None:
     output_burned_video = job_dir / "output_vi_burned.mp4"
     burned_video_only = job_dir / "burned_video_only.mp4"
 
+    _log(job_id, f"start: {input_path.name}")
+    _log(job_id, "options: " + ", ".join(f"{k}={v}" for k, v in sorted(opts.items()) if v not in ("", None)))
     try:
         with JOBS_LOCK:
             JOBS[job_id].status = "running"
@@ -1096,13 +1300,18 @@ def _run_job(job_id: str) -> None:
         if video_url:
             state = _begin_step(job_id, "Downloading video", 10, input_path)
             if state is None:
-                # The uploader's own subtitles replace Whisper. Not on a cut (their times are for the whole video).
+                trimmed = opts.get("trim_start") or opts.get("trim_end")
+                # Not with a trim or an uploaded .srt: their times are for the video as it is on YouTube.
+                skip_sponsors = (opts.get("skip_sponsors") == "true" and not trimmed
+                                 and opts.get("job_mode", "full") != "srt")
+                # The uploader's own subtitles replace Whisper. Not on a cut (their times are for the whole
+                # video), nor with sponsors removed (yt-dlp doesn't cut an external .srt).
                 want_subs = (opts.get("job_mode", "full") == "full" and opts.get("has_srt") != "true"
-                             and not opts.get("trim_start") and not opts.get("trim_end"))
+                             and not trimmed and not skip_sponsors)
                 source_lang = opts.get("source_lang", "en")
                 input_path, source_title, source_channel = download_video(
                     video_url, job_dir, preferred_height=int(opts.get("video_height", 1080)),
-                    sub_lang=source_lang if want_subs else "")
+                    sub_lang=source_lang if want_subs else "", skip_sponsors=skip_sponsors)
                 _add_file(job_id, "input", input_path)
                 blocks = _youtube_subtitles(job_dir, source_lang, float(probe_media(input_path)["format"]["duration"]))
                 if blocks:
@@ -1129,7 +1338,7 @@ def _run_job(job_id: str) -> None:
             flip = opts.get("flip") == "true"
             cover = float(opts.get("cover_bottom", 0))
             font_size = int(opts.get("subtitle_font_size", 22))
-            credit = {**_credit_args(opts), **_vertical_args(opts)}  # every burn_subtitles look kwarg past flip/cover
+            credit = {**_credit_args(opts), **_vertical_args(opts), **_title_bar_args(job_id, opts)}  # every look kwarg past flip/cover
             state = _begin_step(job_id, "Transforming video", 80, output_burned_video)
             if state is None:
                 burn_subtitles(input_path, None, output_burned_video, font_size=font_size, flip=flip, cover=cover, **credit)
@@ -1143,6 +1352,8 @@ def _run_job(job_id: str) -> None:
 
         dub = opts.get("dub", "false") == "true"
         background_wav = job_dir / "background.wav"
+        vocals_wav = job_dir / "vocals.wav"  # Demucs's vocals stem: Whisper's input when it exists
+        has_srt = opts.get("job_mode") == "srt" or opts.get("has_srt") == "true"
         if dub and opts.get("separate_vocals") == "true" and float(opts.get("background_volume", "0.15")) > 0:
             # Before Whisper / translation / VieNeu preload: the GPU is as empty as it gets in a job.
             state = _begin_step(job_id, "Separating vocals (Demucs)", 14, background_wav)
@@ -1152,7 +1363,10 @@ def _run_job(job_id: str) -> None:
                     _free_gpu()
                 stems_in, part = job_dir / "stems_in.wav", job_dir / "background.part.wav"
                 extract_audio(input_path, stems_in, 44100, channels=2)  # htdemucs's own format
-                used = separate_background(stems_in, part, device=device, free_vram=_free_translators)
+                used = separate_background(
+                    stems_in, part, device=device, free_vram=_free_translators,
+                    vocals_path=None if has_srt or original_srt.exists() else vocals_wav,  # only when Whisper runs
+                )
                 part.replace(background_wav)
                 stems_in.unlink(missing_ok=True)
                 with JOBS_LOCK:
@@ -1160,7 +1374,6 @@ def _run_job(job_id: str) -> None:
             elif state in ("pause", "cancel"):
                 return _finish_control(job_id, state)
 
-        has_srt = opts.get("job_mode") == "srt" or opts.get("has_srt") == "true"
         if has_srt:  # the user's own Vietnamese SRT: no Whisper, no translator
             original_blocks = parse_srt(vi_srt.read_text(encoding="utf-8"))
             subtitle_for_export = vi_srt
@@ -1169,7 +1382,7 @@ def _run_job(job_id: str) -> None:
             # The WAV only feeds Whisper: with original.srt already there (YouTube's subtitles) skip it too.
             state = _begin_step(job_id, "Extracting audio", 15, original_srt if original_srt.exists() else audio_path)
             if state is None:
-                extract_audio(input_path, audio_path)
+                extract_audio(vocals_wav if vocals_wav.exists() else input_path, audio_path)
                 _add_file(job_id, "audio", audio_path)
             elif state in ("pause", "cancel"):
                 return _finish_control(job_id, state)
@@ -1184,7 +1397,10 @@ def _run_job(job_id: str) -> None:
                     compute_type=opts.get("whisper_compute_type") or None,
                     free_vram=_free_translators,
                 )
-                original_blocks = transcriber.transcribe_to_srt(audio_path, original_srt, source_lang=opts.get("source_lang", "en"))
+                original_blocks = transcriber.transcribe_to_srt(
+                    audio_path, original_srt, source_lang=opts.get("source_lang", "en"), vad_filter=not vocals_wav.exists(),
+                )
+                vocals_wav.unlink(missing_ok=True)
                 if transcriber.device != opts.get("whisper_device"):
                     print(f"[Whisper Warning] job {job_id}: fell back to {transcriber.device} (likely out of VRAM)")
                 with JOBS_LOCK:
@@ -1232,13 +1448,7 @@ def _run_job(job_id: str) -> None:
             if opts.get("translate", "true") == "true" and original_blocks:
                 state = _begin_step(job_id, "Translating subtitles to Vietnamese", 65, vi_srt)
                 if state is None:
-                    provider = opts.get("translation_provider", "google")
-                    if provider == "envit5":
-                        translator = EnViT5Translator(device=opts.get("translate_device", "cpu"))
-                    elif provider == "huggingface":
-                        translator = HuggingFaceTranslator(device=opts.get("translate_device", "cpu"))
-                    else:
-                        translator = GoogleTranslator()
+                    translator = _make_translator(opts)
                     vi_blocks = translator.translate_blocks(
                         original_blocks, source_lang=opts.get("source_lang", "en"), target_lang=opts["target_lang"]
                     )
@@ -1252,6 +1462,7 @@ def _run_job(job_id: str) -> None:
                 else:
                     subtitle_for_export = vi_srt
                 if review:
+                    _title_bar_args(job_id, opts)  # translate the title now, so the editor shows it next to the lines
                     _set_step(job_id, "Review subtitles", 70)
                     with JOBS_LOCK:
                         JOBS[job_id].status = "paused"
@@ -1273,7 +1484,7 @@ def _run_job(job_id: str) -> None:
         font_size = int(opts.get("subtitle_font_size", 22))
         flip = opts.get("flip") == "true"
         cover = float(opts.get("cover_bottom", 0))
-        credit = {**_credit_args(opts), **_vertical_args(opts)}  # every burn_subtitles look kwarg past flip/cover
+        credit = {**_credit_args(opts), **_vertical_args(opts), **_title_bar_args(job_id, opts)}  # every look kwarg past flip/cover
         burn_thread, burn_errors = None, []
         if burn and dub and not output_burned_video.exists() and not burned_video_only.exists():
             # The burn doesn't need the dub audio: encode the picture now, in parallel with TTS, and
@@ -1343,10 +1554,21 @@ def _run_job(job_id: str) -> None:
         if dub and opts.get("redub") != "true":  # a re-render after a subtitle edit is mostly cache hits
             _log_dub_stats(job_id, input_path, {**preload_phases, **DUB_PHASES})
         _set_job(job_id, status="done")
+        with JOBS_LOCK:
+            job = JOBS[job_id]
+            total, files, warnings = sum(job.step_timings.values()), dict(job.files), len(job.translation_warnings)
+        _log(job_id, f"■ done in {total:.1f}s" + (f", {warnings} untranslated line(s)" if warnings else ""))
+        for kind, path in files.items():
+            if kind != "input" and Path(path).is_file():
+                _log(job_id, f"  {kind}: {path} ({Path(path).stat().st_size / 2**20:.1f} MB)")
         _mark_video_done(opts.get("video_url", ""))
     except Exception as exc:
         error = _ANSI_RE.sub("", str(exc))
+        with JOBS_LOCK:
+            failed_step = JOBS[job_id].step
         _set_job(job_id, status="error", step="Failed", error=error)
+        _log(job_id, f"✗ failed at {failed_step}: {error}")
+        traceback.print_exc()
         if "not a bot" in error:
             _hold_youtube_jobs()
 
@@ -1461,7 +1683,11 @@ def main():
     parser.add_argument("--port", type=int, default=8787)
     args = parser.parse_args()
 
+    import logging
     import uvicorn
+    # The UI polls /api/queue every 1.5 s; its 200s would bury the job log. Errors still show.
+    logging.getLogger("uvicorn.access").addFilter(
+        lambda r: not (len(r.args) >= 5 and r.args[2] == "/api/queue" and r.args[4] == 200))
     print(f"Vietnamese Video Dubber: http://{args.host}:{args.port}")
     # Without a timeout, one stalled download blocks Ctrl+C forever.
     uvicorn.run(app, host=args.host, port=args.port, timeout_graceful_shutdown=5)

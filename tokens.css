@@ -1,30 +1,41 @@
-/* Hallmark · design tokens · theme: custom "Terminal" (phosphor on near-black)
- * paper-band: dark · display-style: mono · accent-hue: chromatic-other (phosphor green 150°)
- * Replaces the Catppuccin Mocha palette (user asked for a from-scratch terminal look, 2026-10-05).
+/* Hallmark · design tokens · look: Linear / Raycast ("Modern tool" school; garden-skills style recipe `linear`)
+ * Warm near-black ground, hairline 1px borders, modest radius (never above 16px), barely-there shadows,
+ * one indigo accent (the favicon's) used on < 5% of pixels. Chosen by the user on 2026-12-07 after the
+ * Terminal look and an Astryx pass. Palettes: default (Linear), catppuccin, matcha.
  */
+
+/* Inter variable (OFL, assets/fonts/OFL.txt; woff2 from @fontsource-variable/inter@5), served by /fonts/{name} in app.py.
+ * Linear's UI face; its Vietnamese subset covers every diacritic. */
+@font-face { font-family: 'Inter'; font-weight: 100 900; font-display: swap; src: url(/fonts/inter-vietnamese-wght-normal.woff2) format('woff2'); unicode-range: U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB; }
+@font-face { font-family: 'Inter'; font-weight: 100 900; font-display: swap; src: url(/fonts/inter-latin-ext-wght-normal.woff2) format('woff2'); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+@font-face { font-family: 'Inter'; font-weight: 100 900; font-display: swap; src: url(/fonts/inter-latin-wght-normal.woff2) format('woff2'); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+
 :root {
   color-scheme: dark;
-  --color-paper: oklch(15% 0.004 150);     /* page */
-  --color-paper-2: oklch(18.5% 0.006 150); /* panels, dialog */
-  --color-paper-3: oklch(24% 0.01 150);    /* hover / selected */
-  --color-ink: oklch(92% 0.025 145);       /* text */
-  --color-ink-2: oklch(80% 0.02 145);      /* secondary text */
-  --color-muted: oklch(64% 0.015 145);     /* labels, meta */
-  --color-rule: oklch(29% 0.012 150);      /* hairlines */
-  --color-rule-2: oklch(40% 0.015 150);    /* control borders */
-  --color-accent: oklch(82% 0.19 150);     /* phosphor green */
-  --color-accent-ink: oklch(15% 0.004 150);
-  --color-accent-soft: oklch(30% 0.07 150);
-  --color-warn: oklch(84% 0.15 85);        /* amber: paused, warnings */
-  --color-error: oklch(72% 0.17 25);       /* red: errors, cancel */
-  --color-info: oklch(80% 0.1 220);        /* cyan: queued */
-  --color-focus: oklch(88% 0.16 150);
-  --color-video: oklch(9% 0 0);
-  --color-backdrop: oklch(5% 0 0 / 0.6);
+  --color-paper: #08090a;        /* ground: near-black, warm */
+  --color-paper-2: #101114;      /* panels */
+  --color-paper-3: #1c1d22;      /* hover / selected row */
+  --color-surface: #16171c;      /* raised: sheet, header blur base */
+  --color-ink: #f7f8f8;
+  --color-ink-2: #b4b8c0;
+  --color-muted: #8a8f98;
+  --color-rule: rgb(255 255 255 / 0.07);   /* hairline */
+  --color-rule-2: rgb(255 255 255 / 0.13); /* control borders */
+  --color-accent: #8b92ea;       /* accent as text: indigo, lifted for >= 4.5:1 on the ground */
+  --color-accent-fill: #5e6ad2;  /* accent as a fill (primary button, bar, mark): white text on it is 4.6:1 */
+  --color-accent-ink: #ffffff;
+  --color-accent-soft: #1d1f3a;
+  --color-warn: #f2c94c;         /* in progress / paused */
+  --color-error: #eb5757;
+  --color-info: #4ea7fc;
+  --color-focus: #8b92ea;
+  --color-video: #000000;
+  --color-backdrop: rgb(0 0 0 / 0.6);
+  --color-fill: color-mix(in srgb, var(--color-ink) 6%, transparent);  /* ghost button / track / segmented fill */
 
-  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
-  --font-body: var(--font-mono);
-  --font-display: var(--font-mono);
+  --font-mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", Menlo, monospace;
+  --font-body: "Inter", "Noto Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-display: var(--font-body);
 
   --space-2xs: 0.25rem;
   --space-xs: 0.5rem;
@@ -40,46 +51,59 @@
   --text-base: 1.125rem;
   --text-lg: 1.25rem;
 
-  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);  /* Linear's quint-out */
   --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
   --dur-short: 150ms;
-  --dur-medium: 240ms;
+  --dur-medium: 300ms;
 
   --rule-hair: 1px;
-  --radius: 2px;
-  --control-h: 2.75rem;
+  --radius: 8px;               /* buttons, inputs */
+  --radius-inner: 6px;         /* chips, kbd */
+  --radius-container: 12px;    /* panels; Linear never goes above 16 */
+  --radius-full: 999px;        /* dots only */
+  --shadow-low: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-med: 0 1px 2px rgb(0 0 0 / 0.3), 0 4px 12px rgb(0 0 0 / 0.25);
+  --shadow-high: 0 8px 30px rgb(0 0 0 / 0.5);
+  --control-h: 2.5rem;
   --touch-min: 2.75rem;
-  --control-h-sm: 2.25rem;  /* inline text buttons ([dừng], [esc]) */
-  --bar-h: 3.75rem;
+  --control-h-sm: 2.125rem;    /* inline row actions, esc */
+  --bar-h: 3.5rem;
   --status-h: 2.25rem;
   --sheet-w: 42rem;
-  --page-gutter: clamp(0.75rem, 2.5vw, 2rem);
+  --page-gutter: clamp(0.75rem, 2vw, 1.5rem);
 }
 
-/* Light: ink on warm paper, accent darkened so it still reads as text (>= 4.5:1). */
+/* Linear light: white panels on an off-white ground, same indigo. */
 :root[data-theme="light"] {
   color-scheme: light;
-  --color-paper: oklch(97.5% 0.006 110);
-  --color-paper-2: oklch(95% 0.008 110);
-  --color-paper-3: oklch(91% 0.012 130);
-  --color-ink: oklch(22% 0.02 150);
-  --color-ink-2: oklch(34% 0.02 150);
-  --color-muted: oklch(48% 0.015 150);
-  --color-rule: oklch(87% 0.01 130);
-  --color-rule-2: oklch(74% 0.012 140);
-  --color-accent: oklch(47% 0.13 150);
-  --color-accent-ink: oklch(98% 0.01 150);
-  --color-accent-soft: oklch(90% 0.05 150);
-  --color-warn: oklch(52% 0.12 70);
-  --color-error: oklch(50% 0.18 25);
-  --color-info: oklch(47% 0.11 235);
-  --color-focus: oklch(40% 0.13 150);
-  --color-backdrop: oklch(20% 0.01 150 / 0.35);
+  --color-paper: #f7f8f8;
+  --color-paper-2: #ffffff;
+  --color-paper-3: #eff0f2;
+  --color-surface: #ffffff;
+  --color-ink: #17181c;
+  --color-ink-2: #3c4049;
+  --color-muted: #6b6f76;
+  --color-rule: rgb(0 0 0 / 0.08);
+  --color-rule-2: rgb(0 0 0 / 0.16);
+  --color-accent: #4e59c6;
+  --color-accent-fill: #5e6ad2;
+  --color-accent-ink: #ffffff;
+  --color-accent-soft: #e9ebfb;
+  --color-warn: #8a5f00;
+  --color-error: #c43434;
+  --color-info: #2f6fbf;
+  --color-focus: #5e6ad2;
+  --color-backdrop: rgb(23 24 28 / 0.3);
+  --shadow-low: 0 1px 2px rgb(0 0 0 / 0.06);
+  --shadow-med: 0 1px 2px rgb(0 0 0 / 0.06), 0 4px 12px rgb(0 0 0 / 0.06);
+  --shadow-high: 0 8px 30px rgb(0 0 0 / 0.12);
 }
 
 /* Catppuccin (toggle next to light/dark, data-palette on <html>): Mocha when dark, Latte when light.
  * Accent = mauve; warn/error/info = yellow/red/sky. Latte's yellow is too pale for text, so warn uses a darker step of it. */
 :root[data-palette="catppuccin"] {
+  --color-accent-fill: var(--color-accent);
+  --color-surface: #181825;      /* mantle */
   --color-paper: #1e1e2e;        /* base */
   --color-paper-2: #181825;      /* mantle */
   --color-paper-3: #313244;      /* surface0 */
@@ -99,6 +123,7 @@
   --color-backdrop: rgb(17 17 27 / 0.6);
 }
 :root[data-palette="catppuccin"][data-theme="light"] {
+  --color-surface: #ffffff;
   --color-paper: #eff1f5;
   --color-paper-2: #e6e9ef;
   --color-paper-3: #dce0e8;
@@ -116,4 +141,52 @@
   --color-focus: #7287fd;
   --color-video: #11111b;
   --color-backdrop: rgb(76 79 105 / 0.35);
+}
+
+/* Matcha (leaf button, data-palette="matcha"): colours from Astryx's Matcha theme
+ * (github.com/meta/astryx, packages/themes/matcha, MIT), olive neutral ramp + its status hues.
+ * Its olive-tinted shadows in light mode; fonts not taken (DM Sans has no Vietnamese subset). Light muted/accent moved one step darker for >= 4.5:1. */
+:root[data-palette="matcha"] {
+  --color-accent-fill: var(--color-accent);
+  --color-surface: #1e2016;      /* neutral.dark 15 */
+  --color-paper: #12140e;        /* neutral.dark 5 (body) */
+  --color-paper-2: #1e2016;      /* neutral.dark 15 (card) */
+  --color-paper-3: color-mix(in srgb, #c0cba9 12%, #1a1c14);  /* overlay-pressed on surface */
+  --color-ink: #cdd8b9;          /* neutral.dark 80 */
+  --color-ink-2: #c0cba9;        /* neutral.dark 75 */
+  --color-muted: #94a468;        /* neutral.dark 60 */
+  --color-rule: color-mix(in srgb, #c0cba9 10%, #12140e);  /* border */
+  --color-rule-2: #657144;       /* border-control, dark 35 */
+  --color-accent: #a8bf6a;       /* neutral.dark 70, the matcha green */
+  --color-accent-ink: #1e2016;
+  --color-accent-soft: #3e481d;  /* neutral.dark 20 */
+  --color-warn: #ffe08b;         /* yellow.dark 90 */
+  --color-error: #ff7a7a;        /* red.dark 75 */
+  --color-info: #8dbce0;         /* blue.dark 75 */
+  --color-focus: #cdd8b9;
+  --color-video: #000000;
+  --color-backdrop: rgb(62 72 29 / 0.8);  /* overlay: dark 20 @ cc */
+}
+:root[data-palette="matcha"][data-theme="light"] {
+  --color-surface: #ffffff;
+  --color-paper: #f0f0e0;        /* neutral.light 95 (body) */
+  --color-paper-2: #ffffff;      /* neutral.light 100 (surface) */
+  --color-paper-3: #e7ead4;      /* neutral.light 90 */
+  --color-ink: #3e481d;          /* neutral.light 20 */
+  --color-ink-2: #4c5924;        /* neutral.light 25 */
+  --color-muted: #5a6b2a;        /* neutral.light 30 */
+  --color-rule: #dce3ce;         /* border, light 85 */
+  --color-rule-2: #7c8a54;       /* border-control, light 45 */
+  --color-accent: #3d7a00;       /* green.light 35 */
+  --color-accent-ink: #ffffff;
+  --color-accent-soft: #dce3ce;
+  --color-warn: #836700;         /* yellow.light 45 */
+  --color-error: #cc0000;        /* red.light 35 */
+  --color-info: #2e4a6e;         /* blue.light 35 */
+  --color-focus: #3e481d;
+  --color-video: #12140e;
+  --color-backdrop: rgb(62 72 29 / 0.5);  /* overlay: light 20 @ 80 */
+  --shadow-low: 0 2px 4px rgb(62 72 29 / 0.05), 0 4px 8px rgb(62 72 29 / 0.1);
+  --shadow-med: 0 2px 4px rgb(62 72 29 / 0.05), 0 4px 12px rgb(62 72 29 / 0.1);
+  --shadow-high: 0 4px 6px rgb(62 72 29 / 0.1), 0 12px 24px rgb(62 72 29 / 0.15);
 }
