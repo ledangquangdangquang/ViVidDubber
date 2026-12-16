@@ -33,7 +33,7 @@ MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024  # 2 GB
 _TIME_RE = re.compile(r"\d+(:\d{1,2}){0,2}(\.\d+)?")  # trim points: 90, 1:30, 1:02:03.5
 JOB_TTL_SECONDS = 3600 * 6  # 6 hours
 
-from pipeline.media import burn_subtitles, download_video, extract_audio, mux_soft_subtitles, probe_media, remove_section, replace_audio, resolve_video_urls, trim_video, BILI_ID_RE, YT_ID_RE
+from pipeline.media import CREDIT_FONTS, CREDIT_POSITIONS, CREDIT_STYLES, burn_subtitles, download_video, extract_audio, mux_soft_subtitles, probe_media, remove_section, replace_audio, resolve_video_urls, trim_video, BILI_ID_RE, YT_ID_RE
 from pipeline.separate import separate_background
 from pipeline.subtitle import SubtitleBlock, parse_srt, split_for_display, srt_time_to_seconds, write_srt
 from pipeline.transcribe import FasterWhisperTranscriber, regroup_cues
@@ -536,6 +536,10 @@ async def create_job(
     cover_bottom: float = Form(0.0),
     show_source: str = Form("false"),
     source_credit: str = Form(""),
+    credit_position: str = Form("tl"),
+    credit_style: str = Form("emboss"),
+    credit_font: str = Form("sans"),
+    credit_opacity: float = Form(1.0),
     trim_start: str = Form(""),
     trim_end: str = Form(""),
     clone_ref_audio: UploadFile = File(None),
@@ -671,6 +675,10 @@ async def create_job(
             "cover_bottom": str(max(0.0, min(0.4, cover_bottom))),
             "show_source": show_source,
             "source_credit": source_credit.strip()[:100],
+            "credit_position": credit_position if credit_position in CREDIT_POSITIONS else "tl",
+            "credit_style": credit_style if credit_style in CREDIT_STYLES else "emboss",
+            "credit_font": credit_font if credit_font in CREDIT_FONTS else "sans",
+            "credit_opacity": str(max(0.1, min(1.0, credit_opacity))),
             "trim_start": trim_start,
             "trim_end": trim_end,
             "video_url": video_url,
@@ -1015,6 +1023,16 @@ def _youtube_subtitles(job_dir: Path, source_lang: str, duration: float) -> list
     return []
 
 
+def _credit_args(opts: dict) -> dict:
+    """burn_subtitles kwargs for the "Cre: <name>" overlay; {} when it's off or there's no name."""
+    name = opts.get("source_credit") or opts.get("source_channel", "")  # typed name wins over the YouTube channel
+    if opts.get("show_source") != "true" or not name:
+        return {}
+    # .get defaults: jobs saved before these options existed keep the old look
+    return {"credit": f"Cre: {name}", "credit_pos": opts.get("credit_position", "tl"), "credit_style": opts.get("credit_style", "outline"),
+            "credit_font": opts.get("credit_font", "sans"), "credit_opacity": float(opts.get("credit_opacity", 1.0))}
+
+
 def _run_job(job_id: str) -> None:
     with JOBS_LOCK:
         job = JOBS[job_id]
@@ -1090,11 +1108,10 @@ def _run_job(job_id: str) -> None:
             flip = opts.get("flip") == "true"
             cover = float(opts.get("cover_bottom", 0))
             font_size = int(opts.get("subtitle_font_size", 22))
-            source_name = opts.get("source_credit") or opts.get("source_channel", "")
-            credit = f"Cre: {source_name}" if opts.get("show_source") == "true" and source_name else ""
+            credit = _credit_args(opts)
             state = _begin_step(job_id, "Transforming video", 80, output_burned_video)
             if state is None:
-                burn_subtitles(input_path, None, output_burned_video, font_size=font_size, flip=flip, cover=cover, credit=credit)
+                burn_subtitles(input_path, None, output_burned_video, font_size=font_size, flip=flip, cover=cover, **credit)
                 _add_file(job_id, "output_burned_video", output_burned_video)
             elif state in ("pause", "cancel"):
                 return _finish_control(job_id, state)
@@ -1235,15 +1252,14 @@ def _run_job(job_id: str) -> None:
         font_size = int(opts.get("subtitle_font_size", 22))
         flip = opts.get("flip") == "true"
         cover = float(opts.get("cover_bottom", 0))
-        source_name = opts.get("source_credit") or opts.get("source_channel", "")  # typed name wins over the YouTube channel
-        credit = f"Cre: {source_name}" if opts.get("show_source") == "true" and source_name else ""
+        credit = _credit_args(opts)
         burn_thread, burn_errors = None, []
         if burn and dub and not output_burned_video.exists() and not burned_video_only.exists():
             # The burn doesn't need the dub audio: encode the picture now, in parallel with TTS, and
             # stream-copy the dub audio in afterwards. Hides most of the burn time behind the dub step.
             def _burn_video_only() -> None:
                 try:
-                    burn_subtitles(input_path, display_srt, burned_video_only, font_size=font_size, flip=flip, cover=cover, credit=credit, keep_audio=False)
+                    burn_subtitles(input_path, display_srt, burned_video_only, font_size=font_size, flip=flip, cover=cover, **credit, keep_audio=False)
                 except Exception as exc:
                     burn_errors.append(exc)
 
@@ -1292,11 +1308,11 @@ def _run_job(job_id: str) -> None:
                         if burn_errors:
                             raise burn_errors[0]
                     if not burned_video_only.exists():  # resumed job: the background burn never ran
-                        burn_subtitles(input_path, display_srt, burned_video_only, font_size=font_size, flip=flip, cover=cover, credit=credit, keep_audio=False)
+                        burn_subtitles(input_path, display_srt, burned_video_only, font_size=font_size, flip=flip, cover=cover, **credit, keep_audio=False)
                     replace_audio(burned_video_only, output_dubbed_video, output_burned_video)
                     burned_video_only.unlink(missing_ok=True)
                 else:
-                    burn_subtitles(input_path, display_srt, output_burned_video, font_size=font_size, flip=flip, cover=cover, credit=credit)
+                    burn_subtitles(input_path, display_srt, output_burned_video, font_size=font_size, flip=flip, cover=cover, **credit)
                 _add_file(job_id, "output_burned_video", output_burned_video)
             elif state in ("pause", "cancel"):
                 return _finish_control(job_id, state)

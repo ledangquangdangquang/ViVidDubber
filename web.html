@@ -596,7 +596,40 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
         <div class="field" id="sourceCreditField" hidden>
           <label for="sourceCredit" data-i18n="source_name">source name</label>
           <input class="text-input" id="sourceCredit" name="source_credit" type="text" maxlength="100" data-i18n-attr="placeholder:source_ph">
-          <span class="field-help" data-i18n="source_help">Burned as "Cre: …" in the top-left corner. Empty = channel name for YouTube links.</span>
+          <span class="field-help" data-i18n="source_help">Burned as "Cre: …" on the video. Empty = channel name for YouTube links.</span>
+          <div class="row">
+            <div class="field">
+              <label for="creditPosition" data-i18n="credit_pos">position</label>
+              <select id="creditPosition" name="credit_position">
+                <option value="tl" selected data-i18n="pos_tl">top left</option>
+                <option value="tr" data-i18n="pos_tr">top right</option>
+                <option value="bl" data-i18n="pos_bl">bottom left</option>
+                <option value="br" data-i18n="pos_br">bottom right</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="creditStyle" data-i18n="credit_style">style</label>
+              <select id="creditStyle" name="credit_style">
+                <option value="outline" data-i18n="style_outline">outline</option>
+                <option value="shadow" data-i18n="style_shadow">shadow</option>
+                <option value="emboss" selected data-i18n="style_emboss">watermark (faint)</option>
+                <option value="box" data-i18n="style_box">dark box</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="creditFont" data-i18n="credit_font">font</label>
+              <select id="creditFont" name="credit_font">
+                <option value="sans" selected>Sans</option>
+                <option value="serif">Serif</option>
+                <option value="mono">Mono</option>
+              </select>
+            </div>
+          </div>
+          <label for="creditOpacity" data-i18n="credit_opacity">opacity</label>
+          <div class="slider-row">
+            <input id="creditOpacity" name="credit_opacity" type="range" min="10" max="100" value="100" step="5">
+            <output id="creditOpacityVal" for="creditOpacity">100%</output>
+          </div>
         </div>
       </section>
 
@@ -799,7 +832,10 @@ const I18N = {
     g_burn: 'burned subtitles', font_size: 'font size', cover: 'blur original subtitles at the bottom',
     cover_help: 'Chinese/Japanese videos with burned-in subtitles: ~12–18%.', off: 'Off', flip: 'flip video horizontally',
     show_source: 'show the source name on the video', source_name: 'source name', source_ph: 'YouTube: channel name, filled in for you',
-    source_help: 'Burned as "Cre: …" in the top-left corner. Empty = channel name for YouTube links.',
+    source_help: 'Burned as "Cre: …" on the video. Empty = channel name for YouTube links.',
+    credit_pos: 'position', pos_tl: 'top left', pos_tr: 'top right', pos_bl: 'bottom left', pos_br: 'bottom right',
+    credit_style: 'style', style_outline: 'outline', style_shadow: 'shadow', style_emboss: 'watermark (faint)', style_box: 'dark box',
+    credit_font: 'font', credit_opacity: 'opacity',
     g_dub: 'voice-over', dub_toggle: 'Vietnamese voice-over, keep original audio low',
     bg_audio: 'original audio', vi_voice: 'Vietnamese voice', voice: 'voice', listen: 'listen', listen_title: 'Preview this voice',
     clone: 'voice clone (VieNeu)', saved_voice: 'saved voice', none_opt: '— none —',
@@ -901,7 +937,10 @@ const I18N = {
     g_burn: 'phụ đề burn', font_size: 'cỡ chữ', cover: 'làm mờ phụ đề gốc ở đáy',
     cover_help: 'Video Trung/Nhật có phụ đề in sẵn: ~12–18%.', off: 'Tắt', flip: 'lật video ngang',
     show_source: 'ghi tên nguồn lên video', source_name: 'tên nguồn', source_ph: 'YouTube: tự điền tên kênh',
-    source_help: 'Hiện thành "Cre: …" ở góc trên trái. Để trống = tên kênh với link YouTube.',
+    source_help: 'Hiện thành "Cre: …" trên video. Để trống = tên kênh với link YouTube.',
+    credit_pos: 'vị trí', pos_tl: 'trên trái', pos_tr: 'trên phải', pos_bl: 'dưới trái', pos_br: 'dưới phải',
+    credit_style: 'kiểu chữ', style_outline: 'viền đen', style_shadow: 'đổ bóng', style_emboss: 'chữ chìm (mờ)', style_box: 'nền tối',
+    credit_font: 'font', credit_opacity: 'độ đậm',
     g_dub: 'lồng tiếng', dub_toggle: 'lồng tiếng Việt, giữ audio gốc nhỏ',
     bg_audio: 'audio gốc', vi_voice: 'giọng Việt', voice: 'giọng đọc', listen: 'nghe', listen_title: 'Nghe thử giọng',
     clone: 'clone giọng (VieNeu)', saved_voice: 'giọng đã lưu', none_opt: '— không dùng —',
@@ -1452,12 +1491,14 @@ coverBottom.addEventListener('input', () => { coverBottomVal.textContent = cover
 bgVolume.addEventListener('input', () => { bgVolumeVal.textContent = `${bgVolume.value}%`; });
 voiceVolume.addEventListener('input', () => { voiceVolumeVal.textContent = `${voiceVolume.value}%`; });
 musicVolume.addEventListener('input', () => { musicVolumeVal.textContent = `${musicVolume.value}%`; });
+const creditOpacity = document.getElementById('creditOpacity');
+creditOpacity.addEventListener('input', () => { document.getElementById('creditOpacityVal').textContent = `${creditOpacity.value}%`; });
 
 // ---------------------------------------------------------------- presets
 // shortcut: presets live in this browser's localStorage; move them to the server if they must follow you to other browsers.
 // Order matters: source_lang before translation_provider, tts_provider before tts_voice (their change handlers reset the next one).
 const PRESET_FIELDS = ['job_mode', 'video_height', 'source_lang', 'whisper_model', 'translation_provider', 'translateToggle',
-  'subtitle_font_size', 'coverBottom', 'flip', 'show_source', 'dubToggle', 'background_volume', 'voice_volume',
+  'subtitle_font_size', 'coverBottom', 'flip', 'show_source', 'credit_position', 'credit_style', 'credit_font', 'credit_opacity', 'dubToggle', 'background_volume', 'voice_volume',
   'review_srt', 'separate_vocals', 'music_volume', 'tts_provider', 'tts_voice', 'clone_voice_name', 'whisper_device', 'translate_device',
   'separate_device', 'tts_device'];
 const presetSelect = document.getElementById('presetSelect');
@@ -1631,6 +1672,7 @@ form.addEventListener('submit', async event => {
     fd.set('voice_volume', String(Number(voiceVolume.value) / 100));
     fd.set('music_volume', String(Number(musicVolume.value) / 100));
     fd.set('cover_bottom', String(Number(coverBottom.value) / 100));
+    fd.set('credit_opacity', String(Number(creditOpacity.value) / 100));
     return fd;
   };
 

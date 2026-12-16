@@ -270,8 +270,33 @@ def _filter_path(path: Path) -> str:
     return "'" + str(path).replace("\\", "/").replace(":", "\\:").replace("'", "\\'") + "'"
 
 
+# "Cre:" overlay looks: position -> drawtext x/y, style -> colour/border args ({a} = opacity 0-1), font -> fontconfig pattern.
+CREDIT_POSITIONS = {
+    "tl": "x=w*0.025:y=h*0.035", "tr": "x=w-tw-w*0.025:y=h*0.035",
+    "bl": "x=w*0.025:y=h-th-h*0.035", "br": "x=w-tw-w*0.025:y=h-th-h*0.035",
+}
+CREDIT_STYLES = {
+    "outline": "fontcolor=white@{a}:borderw=2:bordercolor=black@{a}",
+    "shadow": "fontcolor=white@{a}:shadowcolor=black@{a}:shadowx=2:shadowy=2",
+    # watermark: no border, a thin dark shadow under faint white reads as text pressed into the picture
+    "emboss": "fontcolor=white@{a}:shadowcolor=black@{a}:shadowx=1:shadowy=1",
+    "box": "fontcolor=white@{a}:box=1:boxcolor=black@{a}:boxborderw=6",
+}
+CREDIT_FONTS = {"sans": "Sans", "serif": "Serif", "mono": "Monospace"}  # bold/italic patterns ("Sans:bold") don't survive drawtext option escaping
+
+
+def _credit_filter(credit_file: Path, position: str, style: str, font: str, opacity: float) -> str:
+    a = max(0.1, min(1.0, opacity))
+    if style == "emboss":
+        a *= 0.5  # watermark: half of the chosen opacity
+    look = CREDIT_STYLES.get(style, CREDIT_STYLES["outline"]).format(a=f"{a:.2f}")
+    return (f"drawtext=textfile={_filter_path(credit_file)}:expansion=none:font={CREDIT_FONTS.get(font, 'Sans')}"
+            f":fontsize=h*0.035:{look}:{CREDIT_POSITIONS.get(position, CREDIT_POSITIONS['tl'])}")
+
+
 def burn_subtitles(video_path: Path, srt_path: Path | None, output_path: Path, font_size: int = 22, keep_audio: bool = True, flip: bool = False,
-                   cover: float = 0.0, credit: str = "") -> Path:
+                   cover: float = 0.0, credit: str = "", credit_pos: str = "tl", credit_style: str = "outline",
+                   credit_font: str = "sans", credit_opacity: float = 1.0) -> Path:
     """Burn subtitles / flip / blur / credit into the picture. `srt_path=None` skips the subtitles
     filter so a flip-only or credit-only job needs no SRT and no transcription."""
     require_tool("ffmpeg")
@@ -290,8 +315,7 @@ def burn_subtitles(video_path: Path, srt_path: Path | None, output_path: Path, f
     if srt_path is not None:
         vf += f"subtitles={_filter_path(srt_path)}:force_style='FontSize={font_size},Outline=1,Shadow=0,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000',"
     if credit:
-        vf += (f"drawtext=textfile={_filter_path(credit_file)}:expansion=none:font=Sans:fontsize=h*0.035:fontcolor=white"
-               ":borderw=2:bordercolor=black:x=w*0.025:y=h*0.035")
+        vf += _credit_filter(credit_file, credit_pos, credit_style, credit_font, credit_opacity)
     vf = vf.strip(",")
     try:
         _run_encode(["ffmpeg", "-y", "-i", str(video_path), *(["-vf", vf] if vf else [])],
