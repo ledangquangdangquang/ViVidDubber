@@ -426,6 +426,8 @@ input[type="file"]::file-selector-button { margin-inline-end: 1ch; padding: 0.25
 
 .inline { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-xs); align-items: center; }
 .inline-3 { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--space-xs); align-items: center; }
+.video-pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs, 0.5rem); }
+.video-pick input[type="number"] { width: 6.5rem; }
 .video-list { display: grid; gap: var(--space-2xs); max-height: 12rem; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-xs) 0.75rem; border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius); background: var(--color-paper-2); font-size: var(--text-sm); }
 .video-item { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1ch; align-items: start; cursor: pointer; }
 .video-item span { overflow-wrap: anywhere; }
@@ -625,6 +627,16 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
           <div class="inline">
             <textarea class="text-input" id="videoUrl" name="video_url" rows="3" placeholder="https://youtu.be/…&#10;https://www.bilibili.com/video/BV…" data-i18n-attr="aria-label:youtube_link"></textarea>
             <button type="button" id="resolveBtn" class="btn" data-i18n="analyze">analyze</button>
+          </div>
+          <div id="videoPick" class="video-pick" hidden>
+            <label for="pickFrom" data-i18n="pick_from">from</label>
+            <input class="text-input" id="pickFrom" type="number" min="1" value="1">
+            <label for="pickTo" data-i18n="pick_to">to</label>
+            <input class="text-input" id="pickTo" type="number" min="1">
+            <button type="button" class="btn" id="pickRangeBtn" data-i18n="pick_range" data-i18n-attr="title:tip_pick_range">select only these</button>
+            <button type="button" class="btn" id="pickAllBtn" data-i18n="pick_all">all</button>
+            <button type="button" class="btn" id="pickNoneBtn" data-i18n="pick_none">none</button>
+            <span class="field-help" id="pickCount" aria-live="polite"></span>
           </div>
           <div id="videoList" class="video-list" hidden></div>
           <label for="videoHeight" data-i18n="video_height" data-i18n-attr="title:tip_video_height">resolution</label>
@@ -1029,6 +1041,8 @@ const I18N = {
     separate_help: '"Original audio" then sets the music level: 60–100% works well. First run downloads an ~80 MB model.',
     music: 'add music', music_help: 'Loops under the whole voice-over. Empty = no music.', music_volume: 'music level',
     submit: 'Add to queue', adding_links: 'Adding links…', uploading: 'Uploading…',
+    pick_from: 'from', pick_to: 'to', pick_range: 'select only these', pick_all: 'all', pick_none: 'none', pick_count: '{n}/{total} selected',
+    tip_pick_range: 'Ticks the videos numbered from–to and unticks every other one. Videos already done or queued stay unticked.',
     not_analyzed: 'Link not analyzed yet. Press "analyze", then pick videos.', none_selected: 'No video selected.',
     vid_done: 'dubbed', vid_queued: 'in queue',
     adding_n: 'Adding video {i}/{n}…', add_link_failed: 'Adding the link failed: {msg}',
@@ -1160,6 +1174,8 @@ const I18N = {
     separate_help: 'Khi bật, thanh "audio gốc" chỉnh mức nhạc nền: nên đặt 60–100%. Lần đầu tải model ~80 MB.',
     music: 'chèn nhạc nền', music_help: 'Lặp lại suốt video, nằm dưới giọng Việt. Để trống = không chèn.', music_volume: 'mức nhạc',
     submit: 'Thêm vào hàng đợi', adding_links: 'Đang thêm link…', uploading: 'Đang upload…',
+    pick_from: 'từ', pick_to: 'đến', pick_range: 'chỉ chọn khoảng này', pick_all: 'chọn hết', pick_none: 'bỏ hết', pick_count: 'đã chọn {n}/{total}',
+    tip_pick_range: 'Tick các video số từ–đến và bỏ tick mọi video khác. Video đã làm hoặc đang chờ vẫn để trống.',
     not_analyzed: 'Chưa phân tích link. Bấm "phân tích" rồi chọn video.', none_selected: 'Chưa chọn video nào.',
     vid_done: 'đã dịch', vid_queued: 'đang chờ',
     adding_n: 'Đang thêm video {i}/{n}…', add_link_failed: 'Thêm link thất bại: {msg}',
@@ -1661,7 +1677,12 @@ resolveBtn.addEventListener('click', async () => {
 });
 
 function renderVideoList() {
+  const videoPick = document.getElementById('videoPick');
+  videoPick.hidden = !resolvedVideos.length;
   if (!resolvedVideos.length) { videoList.hidden = true; return; }
+  const pickTo = document.getElementById('pickTo');
+  pickTo.max = document.getElementById('pickFrom').max = resolvedVideos.length;
+  pickTo.value = resolvedVideos.length;
   videoList.innerHTML = '';
   resolvedVideos.forEach((video, i) => {
     const item = document.createElement('label');
@@ -1692,7 +1713,28 @@ function selectedVideoUrls() {
     .map(cb => resolvedVideos[Number(cb.dataset.index)].url);
 }
 
-function updateStartButton() { startBtn.disabled = !selectedVideoUrls().length; }
+function updateStartButton() {
+  const n = selectedVideoUrls().length;
+  startBtn.disabled = !n;
+  document.getElementById('pickCount').textContent = resolvedVideos.length ? t('pick_count', { n, total: resolvedVideos.length }) : '';
+}
+
+// A channel can list thousands of videos: tick a numbered range (as shown, 1-based) instead of unticking by hand.
+function pickVideos(test) {
+  videoList.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+    const i = Number(cb.dataset.index);
+    cb.checked = test(i, resolvedVideos[i]);
+  });
+  updateStartButton();
+}
+document.getElementById('pickRangeBtn').addEventListener('click', () => {
+  const from = Number(document.getElementById('pickFrom').value) || 1;
+  const to = Number(document.getElementById('pickTo').value) || resolvedVideos.length;
+  const [lo, hi] = from <= to ? [from, to] : [to, from];
+  pickVideos((i, video) => i + 1 >= lo && i + 1 <= hi && !video.status);
+});
+document.getElementById('pickAllBtn').addEventListener('click', () => pickVideos((i, video) => !video.status));
+document.getElementById('pickNoneBtn').addEventListener('click', () => pickVideos(() => false));
 
 // ---------------------------------------------------------------- options
 const envit5Option = translationProvider.querySelector('option[value="envit5"]');
