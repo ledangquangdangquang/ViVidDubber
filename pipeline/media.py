@@ -13,7 +13,7 @@ import urllib.parse
 import urllib.request
 
 from .subtitle import cut_blocks, parse_srt, write_srt
-from .title_bar import render_title_bar
+from .title_bar import CARD_BOTTOM, TITLE_TOP, render_title_bar
 
 
 class MediaToolError(RuntimeError):
@@ -302,13 +302,18 @@ CREDIT_STYLES = {
 CREDIT_FONTS = {"sans": "Sans", "serif": "Serif", "mono": "Monospace"}  # bold/italic patterns ("Sans:bold") don't survive drawtext option escaping
 
 
-def _credit_filter(credit_file: Path, position: str, style: str, font: str, opacity: float) -> str:
+def _credit_filter(credit_file: Path, position: str, style: str, font: str, opacity: float, top: float = 0.035,
+                   xy: tuple[float, float] | None = None) -> str:
+    """`top`: y of a top-corner credit as a fraction of the height (pushed below the title card when there is one);
+    `xy`: a dragged top-left (fractions), which replaces the corner."""
     a = max(0.1, min(1.0, opacity))
     if style == "emboss":
         a *= 0.5  # watermark: half of the chosen opacity
     look = CREDIT_STYLES.get(style, CREDIT_STYLES["outline"]).format(a=f"{a:.2f}")
+    place = (f"x=w*{xy[0]:.4f}:y=h*{xy[1]:.4f}" if xy
+             else CREDIT_POSITIONS.get(position, CREDIT_POSITIONS["tl"]).replace("y=h*0.035", f"y=h*{top:.4f}"))
     return (f"drawtext=textfile={_filter_path(credit_file)}:expansion=none:font={CREDIT_FONTS.get(font, 'Sans')}"
-            f":fontsize=h*0.035:{look}:{CREDIT_POSITIONS.get(position, CREDIT_POSITIONS['tl'])}")
+            f":fontsize=h*0.035:{look}:{place}")
 
 
 # Vertical (Reels/Shorts) layout on a 1080x1920 canvas: two title bands, the picture in the 1080x1350 space between
@@ -316,6 +321,7 @@ def _credit_filter(credit_file: Path, position: str, style: str, font: str, opac
 VERTICAL_W, VERTICAL_H, VERTICAL_PIC_H, VERTICAL_BAND = 1080, 1920, 1350, 285
 VERTICAL_BAND_COLOR = "0x7287fd"
 TITLE_MAX_CHARS = 40
+TEXT_PX = 0.04  # free text from the layout editor: its height as a fraction of the picture
 
 
 @lru_cache(maxsize=1)
@@ -349,12 +355,18 @@ def _title_filter(title_file: Path, text: str, y_centre: int) -> str:
 def burn_subtitles(video_path: Path, srt_path: Path | None, output_path: Path, font_size: int = 22, keep_audio: bool = True, flip: bool = False,
                    cover: float = 0.0, credit: str = "", credit_pos: str = "tl", credit_style: str = "outline",
                    credit_font: str = "sans", credit_opacity: float = 1.0, vertical: bool = False, vertical_crop: bool = False,
-                   title_top: str = "", title_bottom: str = "", title_bar: str = "") -> Path:
+                   title_top: str = "", title_bottom: str = "", title_bar: str = "", title_xy: tuple[float, float] | None = None,
+                   credit_xy: tuple[float, float] | None = None, sub_margin: float | None = None,
+                   texts: list[dict] | None = None) -> Path:
     """Burn subtitles / flip / blur / credit into the picture. `srt_path=None` skips the subtitles
     filter so a flip-only or credit-only job needs no SRT and no transcription. `vertical` puts the picture
     (subs and credit included) in a 9:16 frame with `title_top` / `title_bottom` in the bands around it: whole, on
     a blurred copy of itself, or with `vertical_crop` cut to 4:5 so it fills the space between the bands.
-    `title_bar` overlays that text in the film-strip bar of `pipeline/title_bar.py` on top of the picture (not with `vertical`)."""
+    `title_bar` overlays that text in the title card of `pipeline/title_bar.py` on top of the picture (not with `vertical`);
+    a credit in a top corner then moves down below the card. Positions dragged in the layout editor, as fractions of the
+    picture: `title_xy` = the card's centre x and top y, `credit_xy` = the credit's top-left, `sub_margin` = the gap
+    under the subtitles (libass MarginV, in 1/288 of the height). `texts`: free text the user added there, each
+    {"text", "x", "y"} with x/y its top-left, drawn white with a black outline at 4% of the picture height."""
     require_tool("ffmpeg")
     output_path.parent.mkdir(parents=True, exist_ok=True)
     font_size = max(8, min(72, font_size))
@@ -370,7 +382,9 @@ def burn_subtitles(video_path: Path, srt_path: Path | None, output_path: Path, f
         vf += f"split[v][b];[b]crop=iw:ih*{cover:.2f}:0:ih*{1 - cover:.2f},gblur=sigma=40[bl];[v][bl]overlay=0:H-h,"
     if title_bar.strip() and not vertical:
         png = render_title_bar(title_bar.strip(), *_display_size(video_path), output_path.parent / "title_bar.png")
-        vf = (vf or "null,").rstrip(",") + f"[tbv];movie={_filter_path(png)}[tbi];[tbv][tbi]overlay=0:0,"
+        # the PNG is the frame's width with the card centred at its default top: shift it to the dragged place
+        ox, oy = (title_xy[0] - 0.5, title_xy[1] - TITLE_TOP) if title_xy else (0, 0)
+        vf = (vf or "null,").rstrip(",") + f"[tbv];movie={_filter_path(png)}[tbi];[tbv][tbi]overlay=W*{ox:.4f}:H*{oy:.4f},"
     if vertical and vertical_crop:
         vf += f"crop='min(iw,ih*4/5)':'min(ih,iw*5/4)',scale={VERTICAL_W}:{VERTICAL_PIC_H},setsar=1,"
         pic_h = VERTICAL_PIC_H
@@ -385,9 +399,16 @@ def burn_subtitles(video_path: Path, srt_path: Path | None, output_path: Path, f
         # libass sizes text by frame height: scale it back to what the same FontSize gives on a 1080-high burn.
         font_size = max(8, round(font_size * 1080 / pic_h))
     if srt_path is not None:
-        vf += f"subtitles={_filter_path(srt_path)}:force_style='FontSize={font_size},Outline=1,Shadow=0,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000',"
+        margin = f",MarginV={round(sub_margin * 288)}" if sub_margin is not None else ""  # SRT → ASS has PlayResY 288
+        vf += f"subtitles={_filter_path(srt_path)}:force_style='FontSize={font_size},Outline=1,Shadow=0,PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000{margin}',"
     if credit:
-        vf += _credit_filter(credit_file, credit_pos, credit_style, credit_font, credit_opacity) + ","
+        top = CARD_BOTTOM + 0.015 if title_bar.strip() and not vertical and not title_xy else 0.035
+        vf += _credit_filter(credit_file, credit_pos, credit_style, credit_font, credit_opacity, top, credit_xy) + ","
+    for i, item in enumerate(texts or []):
+        text_file = output_path.parent / f"layout_text_{i}.txt"
+        text_file.write_text(item["text"], encoding="utf-8")  # a file with expansion off: any ':', '%' or quote is safe
+        vf += (f"drawtext=textfile={_filter_path(text_file)}:expansion=none:font=Sans:fontsize=h*{TEXT_PX}:fontcolor=white"
+               f":borderw=2:bordercolor=black:x=w*{item['x']:.4f}:y=h*{item['y']:.4f},")
     if vertical and vertical_crop:
         vf += f"pad={VERTICAL_W}:{VERTICAL_H}:0:{VERTICAL_BAND}:color={VERTICAL_BAND_COLOR},"
     elif vertical:

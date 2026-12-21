@@ -1,4 +1,4 @@
-"""Self-check: the film-strip title bar on a landscape burn (burn_subtitles(title_bar=...), app._title_bar_args).
+"""Self-check: the title card on a landscape burn (burn_subtitles(title_bar=...), app._title_bar_args).
 Run: python test_title_bar.py"""
 import subprocess
 import tempfile
@@ -6,7 +6,7 @@ from pathlib import Path
 
 import app
 from pipeline.media import burn_subtitles, probe_media
-from pipeline.title_bar import STRIP, TEXT_Y, bar_height
+from pipeline.title_bar import CARD_H, TOP, bar_height
 
 
 def _frame_rows(path: Path, w: int, h: int) -> bytes:
@@ -19,7 +19,7 @@ def test_burn():
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
         src, out = root / "in.mp4", root / "out.mp4"
-        # white picture: dark strip on top, light title text in it, fading out to the untouched picture below
+        # white picture: a dark translucent card floats at the top centre with white text, the rest stays white
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=white:d=2:s=1280x720:r=10", "-f", "lavfi",
                         "-i", "sine=d=2", "-pix_fmt", "yuv420p", "-shortest", str(src)], check=True, stdin=subprocess.DEVNULL)
         burn_subtitles(src, None, out, title_bar="Tiêu đề: 100% \"thật\"")
@@ -28,13 +28,21 @@ def test_burn():
         assert any(s["codec_type"] == "audio" for s in probe_media(out)["streams"])
         px = _frame_rows(out, 1280, 720)
         k = 720 / 1080
-        strip = px[int(14 * k) * 1280 + 5]  # left end of the strip, under the sprockets: no text there
-        below = px[(bar_height(720) + 3) * 1280 + 640]
-        assert strip < 90 and below > 240, (strip, below)
-        text_row = px[int(TEXT_Y * k) * 1280: int(TEXT_Y * k) * 1280 + 1280]
-        assert any(v > 180 for v in text_row[400:880]), "no light title text in the strip"
-        assert STRIP < bar_height(1080)  # the fade runs past the opaque strip
+        row = px[int((TOP + CARD_H / 2) * k) * 1280: int((TOP + CARD_H / 2) * k) * 1280 + 1280]
+        assert px[2 * 1280 + 5] > 240, "the card must float, not span the top edge"
+        assert any(80 < v < 150 for v in row), "no translucent dark card"  # ~60% dark over white
+        assert any(v > 230 for v in row[500:780]), "no white title text on the card"
+        assert px[(bar_height(720) + 3) * 1280 + 640] > 240  # below card + shadow: picture untouched
 
+
+
+def test_credit_below_card():
+    from pipeline.media import _credit_filter
+    from pipeline.title_bar import CARD_BOTTOM
+    f = Path("c.txt")
+    assert "y=h*0.0350" in _credit_filter(f, "tl", "outline", "sans", 1.0)  # no card: the usual corner
+    assert f"y=h*{CARD_BOTTOM + 0.015:.4f}" in _credit_filter(f, "tr", "outline", "sans", 1.0, CARD_BOTTOM + 0.015)
+    assert "y=h-th-h*0.035" in _credit_filter(f, "bl", "outline", "sans", 1.0, 0.5)  # bottom corners never move
 
 class _Fake:
     def __init__(self, fail=False):
@@ -83,6 +91,7 @@ def test_editor():
 
 if __name__ == "__main__":
     test_burn()
+    test_credit_below_card()
     test_args()
     test_editor()
     print("ok")

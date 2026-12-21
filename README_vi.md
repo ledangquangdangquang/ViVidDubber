@@ -234,9 +234,11 @@ Mức trộn mặc định: audio gốc 10%, giọng Việt 200%; đặt audio g
 - `GET|POST /api/clone-voices`, `DELETE /api/clone-voices/{name}`: giọng clone đã lưu
 - `POST /api/preview-voice`: đoạn giọng nghe thử
 
+Job burn: trong form thêm video, `kéo vị trí trên nền đen` đặt vị trí trước khi tải video (lưu vào preset); `[vị trí]` trên job mở một khung hình của video để kéo thẻ tiêu đề, chữ Cre và phụ đề (lên xuống) đến chỗ bạn muốn, và thêm tối đa 5 dòng chữ tuỳ ý; lưu lại thì job đã xong được render lại.
+
 Job đã xong: `[làm lại]` render lại video với code hiện tại (dùng lại phụ đề, bản dịch và giọng đọc); `[thư mục]` mở video thành phẩm trong trình quản lý file.
 
-Các trường chính của `POST /api/jobs`: `source_lang` (`en`/`zh`/`ja`), `whisper_model`, `whisper_device`, `translation_provider` (`huggingface`/`google`/`envit5`), `translate_device`, `translate`, `dub`, `tts_provider` (`vieneu`/`edge`), `tts_voice`, `tts_device`, `background_volume` (0–1), `voice_volume`, `separate_vocals` / `separate_device`, `music_file` / `music_volume` (0–1), `review_srt`, `subtitle_font_size`, `trim_start`, `trim_end`, `flip`, `cover_bottom` (0–0.4), `vertical` / `vertical_layout` (`fit`/`crop`) / `title_top` / `title_bottom` (≤ 40 ký tự), `title_bar` (dải kiểu cuộn phim ở trên ghi tiêu đề video đã dịch), `show_source`, `source_credit`, `credit_position` (`tl`/`tr`/`bl`/`br`), `credit_style` (`outline`/`shadow`/`emboss`/`box`), `credit_font` (`sans`/`serif`/`mono`), `credit_opacity` (0.1–1), `clone_ref_audio` / `clone_voice_name`.
+Các trường chính của `POST /api/jobs`: `source_lang` (`en`/`zh`/`ja`), `whisper_model`, `whisper_device`, `translation_provider` (`huggingface`/`google`/`envit5`), `translate_device`, `translate`, `dub`, `tts_provider` (`vieneu`/`edge`), `tts_voice`, `tts_device`, `background_volume` (0–1), `voice_volume`, `separate_vocals` / `separate_device`, `music_file` / `music_volume` (0–1), `review_srt`, `subtitle_font_size`, `trim_start`, `trim_end`, `flip`, `cover_bottom` (0–0.4), `vertical` / `vertical_layout` (`fit`/`crop`) / `title_top` / `title_bottom` (≤ 40 ký tự), `title_bar` (thẻ tiêu đề trong mờ ở trên ghi tiêu đề video đã dịch), `show_source`, `source_credit`, `credit_position` (`tl`/`tr`/`bl`/`br`), `credit_style` (`outline`/`shadow`/`emboss`/`box`), `credit_font` (`sans`/`serif`/`mono`), `credit_opacity` (0.1–1), `clone_ref_audio` / `clone_voice_name`.
 
 ## Câu hỏi thường gặp
 

@@ -335,6 +335,23 @@ kbd { display: inline-grid; place-items: center; min-width: 1.6em; padding: 0 0.
   color: var(--color-ink);
   box-shadow: var(--shadow-high);
 }
+.layout-sheet { width: min(76rem, 100vw); }
+.layout-stage { position: relative; margin-block: var(--space-md); overflow: hidden; border-radius: var(--radius); user-select: none; touch-action: none; background: #000; }
+.layout-stage > img.layout-frame { display: block; width: 100%; height: auto; }
+.layout-card { position: absolute; left: 0; width: 100%; pointer-events: none; }
+.layout-blank { aspect-ratio: 16 / 9; background: #000; }
+.layout-card-draft { display: flex; align-items: center; justify-content: center; box-sizing: border-box; white-space: nowrap; color: #fff; font-family: 'Noto Sans', 'DejaVu Sans', sans-serif; font-weight: 700; text-transform: uppercase; background: rgb(14 16 24 / 0.59); border: 1px solid rgb(255 255 255 / 0.31); }
+.layout-add { display: flex; gap: var(--space-xs, 0.5rem); margin-block-end: var(--space-xs, 0.5rem); }
+.layout-add .text-input { flex: 1; }
+.layout-text-list { list-style: none; margin: 0 0 var(--space-md); padding: 0; display: grid; gap: var(--space-xs, 0.5rem); }
+.layout-text-list li { display: flex; gap: var(--space-xs, 0.5rem); }
+.layout-text-list .text-input { flex: 1; }
+.draft-layout { display: flex; align-items: center; gap: var(--space-sm, 0.75rem); flex-wrap: wrap; margin-block: var(--space-xs); }
+/* Video text drawn at the size it gets in the burn, scaled to the stage: the UI's 18px floor doesn't apply to it. */
+.layout-item { position: absolute; cursor: grab; outline: 1px dashed rgb(255 255 255 / 0.7); outline-offset: 2px; }
+.layout-item:focus-visible, .layout-item.dragging { outline: 2px solid var(--color-accent); cursor: grabbing; }
+.layout-credit { white-space: nowrap; line-height: 1; color: #fff; font-family: 'DejaVu Sans', sans-serif; text-shadow: 0 0 2px #000, 0 0 1px #000; }
+.layout-sub { left: 0; right: 0; margin-inline: auto; width: fit-content; max-width: 96%; text-align: center; white-space: pre-line; line-height: 1.2; color: #fff; font-family: 'DejaVu Sans', sans-serif; text-shadow: 0 0 2px #000, 0 0 1px #000; cursor: ns-resize; }
 .sheet[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; animation: sheet-in var(--dur-medium) var(--ease-out); }
 .sheet::backdrop { background: var(--color-backdrop); }
 .sheet form { display: contents; }
@@ -696,6 +713,11 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
         </div>
         <label class="check"><input name="flip" value="true" type="checkbox"><span class="box" aria-hidden="true"></span><span data-i18n="flip" data-i18n-attr="title:tip_flip">flip video horizontally</span></label>
         <label class="check"><input name="title_bar" value="true" type="checkbox"><span class="box" aria-hidden="true"></span><span data-i18n="title_bar" data-i18n-attr="title:tip_title_bar">black title bar on top (translated video title)</span></label>
+        <div class="draft-layout">
+          <button type="button" class="btn" id="draftLayoutBtn" data-i18n="draft_layout" data-i18n-attr="title:tip_draft_layout">drag positions on a black frame</button>
+          <span class="field-help" id="draftLayoutState"></span>
+          <input type="hidden" name="layout_title" id="layout_title"><input type="hidden" name="layout_credit" id="layout_credit"><input type="hidden" name="layout_sub" id="layout_sub"><input type="hidden" name="layout_texts" id="layout_texts">
+        </div>
         <label class="check"><input id="verticalToggle" name="vertical" value="true" type="checkbox"><span class="box" aria-hidden="true"></span><span data-i18n="vertical" data-i18n-attr="title:tip_vertical">vertical 9:16 video (Reels / Shorts)</span></label>
         <div class="field" id="titleFields" hidden>
           <label for="verticalLayout" data-i18n="vertical_layout">picture</label>
@@ -872,6 +894,29 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
   </form>
 </dialog>
 
+<dialog class="sheet layout-sheet" id="layoutDialog" aria-labelledby="layoutTitle">
+  <form id="layoutForm">
+    <header class="sheet-head">
+      <h2 id="layoutTitle" data-i18n="layout_title">positions</h2>
+      <button type="button" class="ctl-btn" id="closeLayoutBtn" data-i18n-attr="aria-label:close">esc</button>
+    </header>
+    <div class="sheet-body">
+      <p class="field-help" data-i18n="layout_help">Drag the title card, the credit and the subtitles (up/down only). Arrow keys move the selected one; Shift moves further.</p>
+      <div class="layout-stage" id="layoutStage"></div>
+      <div class="layout-add">
+        <input class="text-input" id="layoutTextInput" type="text" maxlength="80" data-i18n-attr="placeholder:layout_text_ph">
+        <button type="button" class="btn" id="layoutAddTextBtn" data-i18n="layout_add_text">+ add text</button>
+      </div>
+      <ul class="layout-text-list" id="layoutTextList"></ul>
+      <button type="button" class="btn" id="layoutResetBtn" data-i18n="layout_reset">back to the default places</button>
+    </div>
+    <footer class="sheet-foot">
+      <p class="form-error" id="layoutError" role="alert"></p>
+      <button class="btn btn-primary" id="layoutSaveBtn" type="submit"></button>
+    </footer>
+  </form>
+</dialog>
+
 <dialog class="sheet" id="cutDialog" aria-labelledby="cutTitle">
   <form id="cutForm">
     <header class="sheet-head">
@@ -958,7 +1003,7 @@ const I18N = {
     cover_help: 'Chinese/Japanese videos with burned-in subtitles: ~12–18%.', off: 'Off', flip: 'flip video horizontally',
     srt_title_label: 'title in the title bar', srt_title_ph: 'empty = translate the video title again', srt_title_source: 'original: {title}',
     title_bar: 'title bar on top (translated video title)', v_title_bar: 'title bar',
-    tip_title_bar: 'Burned video only, not with 9:16: a thin film-strip bar (dark lavender, sprocket holes) across the top of the picture that fades into the video, with the video title translated by the chosen translator (18 px on a 1080p video).',
+    tip_title_bar: 'Burned video only, not with 9:16: a translucent dark rounded card at the top centre of the picture with the video title in capitals, translated by the chosen translator.',
     vertical: 'vertical 9:16 video (Reels / Shorts)', title_top: 'title in the top band', title_bottom: 'line in the bottom band',
     title_help: 'Up to 40 characters each; empty = plain band.',
     tip_vertical: 'Burned video only: 1080×1920 with a coloured band above and below the picture. By default the whole picture is kept and a blurred copy fills the space around it; cropping to 4:5 makes it bigger but cuts the left and right edges.',
@@ -990,6 +1035,16 @@ const I18N = {
     uploading_n: 'Uploading {i}/{n}: {name}', upload_failed: 'Upload failed ({name}): {msg}',
     ctl_pause: 'pause', ctl_pause_title: 'Pause', ctl_resume: 'resume', ctl_resume_title: 'Resume',
     cut_from: 'remove from',
+    draft_layout: 'drag positions on a black frame', tip_draft_layout: 'Before the video is downloaded: drag a sample title card, credit and subtitle line on a black 16:9 frame. The positions go with the job (and into presets).',
+    draft_layout_set: 'positions set', draft_layout_default: 'default positions',
+    layout_text_ph: 'any text to put on the video, e.g. a page name', layout_add_text: '+ add text', layout_item_text: 'added text',
+    layout_remove_text: 'remove this text',
+    layout_item_off: 'this option is off in the form: drawn faint, the burn will not show it',
+    layout_sample_title: 'the translated video title', layout_sample_sub: 'A Vietnamese subtitle line', layout_sample_channel: 'channel name',
+    layout: 'positions', layout_title_btn: 'Drag the title card, credit and subtitles to where you want them',
+    layout_title: 'positions', layout_help: 'Drag the title card, the credit and the subtitles (up/down only). Arrow keys move the selected one; Shift moves further.',
+    layout_reset: 'back to the default places', layout_save: 'save', layout_save_redo: 'save & render again', layout_loading: 'loading a frame…',
+    layout_item_title: 'title card', layout_item_credit: 'credit', layout_item_sub: 'subtitles',
     rebuild: 'rebuild', rebuild_title: 'Render the videos again with the current settings (subtitles, voice and translation are reused)', confirm_rebuild: 'Render the videos of “{name}” again? The current videos are replaced.',
     open_folder: 'folder', open_folder_title: 'Show the finished video (or the job folder) in the file manager',
     cut_video: 'cut', cut_video_title: 'Cut a part out of the finished video', cut_title: 'cut out a part', cut_save: 'cut out', st_trim: 'Cut finished video', k_out_cut: 'cut out',
@@ -1079,7 +1134,7 @@ const I18N = {
     cover_help: 'Video Trung/Nhật có phụ đề in sẵn: ~12–18%.', off: 'Tắt', flip: 'lật video ngang',
     srt_title_label: 'tiêu đề trên dải tiêu đề', srt_title_ph: 'để trống = dịch lại tiêu đề video', srt_title_source: 'gốc: {title}',
     title_bar: 'dải tiêu đề ở trên (tiêu đề video đã dịch)', v_title_bar: 'dải tiêu đề',
-    tip_title_bar: 'Chỉ áp dụng cho video burn, không dùng cùng 9:16: một dải kiểu cuộn phim (tím đậm, có lỗ phim) ở mép trên hình, mờ dần vào video, ghi tiêu đề video do bộ dịch đang chọn dịch sang tiếng Việt (chữ 18 px trên video 1080p).',
+    tip_title_bar: 'Chỉ áp dụng cho video burn, không dùng cùng 9:16: một thẻ bo góc tối, trong mờ ở giữa mép trên hình, ghi tiêu đề video (chữ in hoa) do bộ dịch đang chọn dịch sang tiếng Việt.',
     vertical: 'video dọc 9:16 (Reels / Shorts)', title_top: 'tiêu đề ở dải trên', title_bottom: 'dòng chữ ở dải dưới',
     title_help: 'Tối đa 40 ký tự mỗi dòng; để trống = dải màu trơn.',
     tip_vertical: 'Chỉ áp dụng cho video burn: 1080×1920, có dải màu phía trên và dưới hình. Mặc định giữ nguyên cả hình, phần trống quanh hình là chính video đó làm mờ; cắt 4:5 thì hình to hơn nhưng mất hai mép trái phải.',
@@ -1111,6 +1166,16 @@ const I18N = {
     uploading_n: 'Đang upload {i}/{n}: {name}', upload_failed: 'Upload thất bại ({name}): {msg}',
     ctl_pause: 'dừng', ctl_pause_title: 'Tạm dừng', ctl_resume: 'tiếp', ctl_resume_title: 'Tiếp tục',
     cut_from: 'bỏ từ',
+    draft_layout: 'kéo vị trí trên nền đen', tip_draft_layout: 'Trước khi tải video: kéo thẻ tiêu đề, chữ Cre và một dòng phụ đề mẫu trên nền đen 16:9. Vị trí được gửi kèm job (và lưu vào preset).',
+    draft_layout_set: 'đã chỉnh vị trí', draft_layout_default: 'vị trí mặc định',
+    layout_text_ph: 'chữ bất kỳ muốn ghi lên video, vd tên page', layout_add_text: '+ thêm chữ', layout_item_text: 'chữ thêm vào',
+    layout_remove_text: 'xoá dòng chữ này',
+    layout_item_off: 'tuỳ chọn này đang tắt trong form: chỉ hiện mờ, video burn sẽ không có nó',
+    layout_sample_title: 'tiêu đề video đã dịch', layout_sample_sub: 'Một dòng phụ đề tiếng Việt', layout_sample_channel: 'tên kênh',
+    layout: 'vị trí', layout_title_btn: 'Kéo thẻ tiêu đề, chữ Cre và phụ đề đến chỗ bạn muốn',
+    layout_title: 'chỉnh vị trí', layout_help: 'Kéo thẻ tiêu đề, chữ Cre và phụ đề (phụ đề chỉ kéo lên xuống). Phím mũi tên dịch phần đang chọn; giữ Shift để dịch xa hơn.',
+    layout_reset: 'về vị trí mặc định', layout_save: 'lưu', layout_save_redo: 'lưu & render lại', layout_loading: 'đang lấy khung hình…',
+    layout_item_title: 'thẻ tiêu đề', layout_item_credit: 'chữ Cre', layout_item_sub: 'phụ đề',
     rebuild: 'làm lại', rebuild_title: 'Render lại video với code hiện tại (dùng lại phụ đề, giọng đọc và bản dịch)', confirm_rebuild: 'Render lại video của “{name}”? Video hiện tại sẽ bị thay.',
     open_folder: 'thư mục', open_folder_title: 'Mở video thành phẩm (hoặc thư mục job) trong trình quản lý file',
     cut_video: 'cắt', cut_video_title: 'Cắt bỏ một đoạn khỏi video đã xong', cut_title: 'cắt bỏ một đoạn', cut_save: 'cắt bỏ', st_trim: 'Cắt video đã xong', k_out_cut: 'đã cắt bỏ',
@@ -1702,7 +1767,7 @@ creditOpacity.addEventListener('input', () => { document.getElementById('creditO
 // shortcut: presets live in this browser's localStorage; move them to the server if they must follow you to other browsers.
 // Order matters: source_lang before translation_provider, tts_provider before tts_voice (their change handlers reset the next one).
 const PRESET_FIELDS = ['job_mode', 'video_height', 'skip_sponsors', 'source_lang', 'whisper_model', 'translation_provider', 'translateToggle',
-  'subtitle_font_size', 'coverBottom', 'flip', 'title_bar', 'vertical', 'vertical_layout', 'show_source', 'credit_position', 'credit_style', 'credit_font', 'credit_opacity', 'dubToggle', 'background_volume', 'voice_volume',
+  'subtitle_font_size', 'coverBottom', 'flip', 'title_bar', 'layout_title', 'layout_credit', 'layout_sub', 'layout_texts', 'vertical', 'vertical_layout', 'show_source', 'credit_position', 'credit_style', 'credit_font', 'credit_opacity', 'dubToggle', 'background_volume', 'voice_volume',
   'review_srt', 'separate_vocals', 'music_volume', 'tts_provider', 'tts_voice', 'clone_voice_name', 'whisper_device', 'translate_device',
   'separate_device', 'tts_device'];
 const presetSelect = document.getElementById('presetSelect');
@@ -2001,7 +2066,8 @@ function createRow(jobId) {
     if (confirm(t('confirm_rebuild', { name: article._ui.name.textContent }))) control(jobId, 'rebuild', btn);
   });
   const openFolder = ctlButton('ctl-btn', 'open_folder', 'open_folder_title', btn => control(jobId, 'open', btn));
-  actions.append(chip, editSubs, cut, rebuild, openFolder, pause, resume, cancel, remove);
+  const layout = ctlButton('ctl-btn', 'layout', 'layout_title_btn', () => openLayoutEditor(article._job));
+  actions.append(chip, editSubs, layout, cut, rebuild, openFolder, pause, resume, cancel, remove);
   head.append(title, actions);
 
   const progressTrack = document.createElement('div');
@@ -2023,7 +2089,7 @@ function createRow(jobId) {
   outputs.className = 'outputs';
 
   article.append(head, progressTrack, line, error, warn, outputs);
-  article._ui = { name, meta, chip, editSubs, cut, rebuild, openFolder, pause, resume, cancel, remove, progressTrack, line, error, warn, outputs };
+  article._ui = { name, meta, chip, editSubs, layout, cut, rebuild, openFolder, pause, resume, cancel, remove, progressTrack, line, error, warn, outputs };
   applyI18n(article);
   return article;
 }
@@ -2066,6 +2132,8 @@ function updateRow(article, job) {
   ui.editSubs.hidden = !(job.files?.vi_srt && (state === 'paused' || state === 'done' || state === 'error'));
   ui.cut.hidden = state !== 'done';
   ui.rebuild.hidden = state !== 'done';
+  // positions only matter for a burn; the editor needs the video on disk and the worker off the job
+  ui.layout.hidden = !(job.options?.export_mode === 'burn' && job.files?.input && (state === 'paused' || state === 'done' || state === 'error'));
   ui.openFolder.hidden = !job.files?.input;
   ui.openFolder.disabled = false;  // control() leaves it disabled on success; the next poll frees it
   ui.cancel.hidden = state === 'done' || state === 'error';
@@ -2535,6 +2603,324 @@ document.getElementById('srtForm').addEventListener('submit', async event => {
   }
 });
 document.getElementById('closeSrtBtn').addEventListener('click', () => srtDialog.close());
+
+// ---------------------------------------------------------------- drag positions (get_layout / save_layout in app.py)
+const layoutDialog = document.getElementById('layoutDialog');
+const layoutStage = document.getElementById('layoutStage');
+const layoutError = document.getElementById('layoutError');
+const layoutSaveBtn = document.getElementById('layoutSaveBtn');
+let layoutJobId = null, layoutData = null;
+// Positions as fractions of the picture, null = the default place (sent as null so the server keeps no override).
+const layoutPos = { title: null, credit: null, sub: null, texts: [] };  // texts: [{text, x, y}] added by the user
+const LAYOUT_TEXTS_MAX = 5, TEXT_PX = 0.04;  // as in app.py / media.py
+const clamp01 = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
+
+function layoutDefaults() {
+  const d = layoutData, out = {};
+  if (d.title) out.title = d.title.default;
+  if (d.credit) {
+    const el = layoutStage.querySelector('[data-item="credit"]');
+    const tw = el ? el.offsetWidth / layoutStage.clientWidth : 0.1, th = el ? el.offsetHeight / layoutStage.clientHeight : 0.035;
+    const top = d.credit.below_title ? d.title.box[3] + 0.015 : 0.035;  // pushed under the card, like the burn
+    const corner = d.credit.corner || 'tl';
+    out.credit = [corner[1] === 'r' ? 1 - tw - 0.025 : 0.025, corner[0] === 'b' ? 1 - th - 0.035 : top];
+  }
+  if (d.sub) out.sub = d.sub.default;
+  return out;
+}
+
+function placeLayout() {
+  const d = layoutData, def = layoutDefaults(), H = layoutStage.clientHeight;
+  if (d.title) {
+    const [cx, ty] = layoutPos.title || def.title, [x0, y0, x1, y1] = d.title.box;
+    const dx = cx - 0.5, dy = ty - d.title.default[1];
+    const img = layoutStage.querySelector('.layout-card'), el = layoutStage.querySelector('[data-item="title"]');
+    if (img) {  // a real job: the rendered card PNG (frame-wide) moves with the handle
+      img.style.left = `${dx * 100}%`;
+      img.style.top = `${dy * 100}%`;
+    } else {  // the black stage: the handle is an HTML card at the burn's sizes (Noto Sans Bold 30 px, 66 px high at 1080p)
+      Object.assign(el.style, { fontSize: `${30 / 1080 * H}px`, borderRadius: `${16 / 1080 * H}px` });
+    }
+    Object.assign(el.style, { left: `${(x0 + dx) * 100}%`, top: `${(y0 + dy) * 100}%`, width: `${(x1 - x0) * 100}%`, height: `${(y1 - y0) * 100}%` });
+  }
+  if (d.credit) {
+    const el = layoutStage.querySelector('[data-item="credit"]');
+    el.style.fontSize = `${0.035 * H}px`;
+    const [x, y] = layoutPos.credit || layoutDefaults().credit;
+    el.style.left = `${x * 100}%`;
+    el.style.top = `${y * 100}%`;
+  }
+  if (d.sub) {
+    const el = layoutStage.querySelector('[data-item="sub"]');
+    el.style.fontSize = `${d.sub.font_size / 288 * H}px`;  // libass: FontSize in 1/288 of the height
+    el.style.bottom = `${(layoutPos.sub ?? def.sub) * 100}%`;
+  }
+  layoutPos.texts.forEach((item, i) => {
+    const el = layoutStage.querySelector(`[data-item="text-${i}"]`);
+    Object.assign(el.style, { fontSize: `${TEXT_PX * H}px`, left: `${item.x * 100}%`, top: `${item.y * 100}%` });
+  });
+}
+
+// The added texts: one draggable item each on the stage, plus an editable row with a remove button under it.
+function renderLayoutTexts() {
+  layoutStage.querySelectorAll('.layout-text').forEach(el => el.remove());
+  const list = document.getElementById('layoutTextList');
+  list.replaceChildren();
+  layoutPos.texts.forEach((item, i) => {
+    const el = document.createElement('div');
+    el.className = 'layout-credit layout-text';
+    el.textContent = item.text;
+    layoutItem(`text-${i}`, el);
+    el.setAttribute('aria-label', `${t('layout_item_text')}: ${item.text}`);
+    const row = document.createElement('li');
+    const input = document.createElement('input');
+    input.className = 'text-input';
+    input.maxLength = 80;
+    input.value = item.text;
+    input.setAttribute('aria-label', t('layout_item_text'));
+    input.addEventListener('input', () => { item.text = input.value; el.textContent = input.value; });
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'ctl-btn ctl-cancel';
+    remove.textContent = '×';
+    remove.setAttribute('aria-label', t('layout_remove_text'));
+    remove.addEventListener('click', () => { layoutPos.texts.splice(i, 1); renderLayoutTexts(); });
+    row.append(input, remove);
+    list.append(row);
+  });
+  document.getElementById('layoutAddTextBtn').disabled = layoutPos.texts.length >= LAYOUT_TEXTS_MAX;
+  placeLayout();
+}
+function addLayoutText() {
+  const input = document.getElementById('layoutTextInput');
+  const text = input.value.trim();
+  if (!text || layoutPos.texts.length >= LAYOUT_TEXTS_MAX || !layoutData) return;
+  layoutPos.texts.push({ text, x: 0.4, y: 0.45 });  // lands mid-picture, ready to drag
+  input.value = '';
+  renderLayoutTexts();
+}
+document.getElementById('layoutAddTextBtn').addEventListener('click', addLayoutText);
+document.getElementById('layoutTextInput').addEventListener('keydown', event => {
+  if (event.key === 'Enter') { event.preventDefault(); addLayoutText(); }  // not the dialog's submit
+});
+
+// Move one item by (dx, dy) fractions, kept inside the picture.
+function nudgeLayout(item, dx, dy) {
+  const d = layoutData, def = layoutDefaults();
+  if (item === 'title') {
+    const [cx, ty] = layoutPos.title || def.title, [x0, y0, x1, y1] = d.title.box;
+    const halfW = (x1 - x0) / 2, off = y0 - d.title.default[1];  // card top relative to the stored top
+    layoutPos.title = [clamp01(cx + dx, halfW, 1 - halfW), clamp01(ty + dy, -off, 1 - (y1 - y0) - off)];
+  } else if (item.startsWith('text-')) {
+    const el = layoutStage.querySelector(`[data-item="${item}"]`), pos = layoutPos.texts[Number(item.slice(5))];
+    pos.x = clamp01(pos.x + dx, 0, 1 - el.offsetWidth / layoutStage.clientWidth);
+    pos.y = clamp01(pos.y + dy, 0, 1 - el.offsetHeight / layoutStage.clientHeight);
+  } else if (item === 'credit') {
+    const el = layoutStage.querySelector('[data-item="credit"]');
+    const [x, y] = layoutPos.credit || def.credit;
+    layoutPos.credit = [clamp01(x + dx, 0, 1 - el.offsetWidth / layoutStage.clientWidth),
+                        clamp01(y + dy, 0, 1 - el.offsetHeight / layoutStage.clientHeight)];
+  } else {
+    const el = layoutStage.querySelector('[data-item="sub"]');
+    layoutPos.sub = clamp01((layoutPos.sub ?? def.sub) - dy, 0, 1 - el.offsetHeight / layoutStage.clientHeight);
+  }
+  placeLayout();
+}
+
+function layoutItem(item, el) {
+  el.classList.add('layout-item');
+  el.dataset.item = item;
+  el.tabIndex = 0;
+  el.setAttribute('role', 'button');
+  el.setAttribute('aria-label', t(`layout_item_${item}`));
+  el.addEventListener('pointerdown', event => {
+    event.preventDefault();
+    el.setPointerCapture(event.pointerId);
+    el.classList.add('dragging');
+    el.focus();
+    let last = [event.clientX, event.clientY];
+    const move = e => {
+      const r = layoutStage.getBoundingClientRect();
+      nudgeLayout(item, item === 'sub' ? 0 : (e.clientX - last[0]) / r.width, (e.clientY - last[1]) / r.height);
+      last = [e.clientX, e.clientY];
+    };
+    const up = () => {
+      el.classList.remove('dragging');
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+      el.removeEventListener('pointercancel', up);
+    };
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+  });
+  el.addEventListener('keydown', event => {
+    const step = event.shiftKey ? 0.02 : 0.004;
+    const keys = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+    if (!keys[event.key] || (item === 'sub' && keys[event.key][1] === 0)) return;
+    event.preventDefault();
+    nudgeLayout(item, ...keys[event.key]);
+  });
+  layoutStage.append(el);
+}
+
+async function openLayoutEditor(job) {
+  layoutJobId = job.id;
+  layoutError.textContent = '';
+  layoutSaveBtn.dataset.i18n = job.status === 'done' ? 'layout_save_redo' : 'layout_save';
+  const loading = document.createElement('p');
+  loading.className = 'field-help';
+  loading.dataset.i18n = 'layout_loading';
+  layoutStage.replaceChildren(loading);
+  layoutData = null;
+  layoutPos.texts = [];
+  document.getElementById('layoutTextList').replaceChildren();
+  applyI18n(layoutDialog);
+  layoutSaveBtn.disabled = true;
+  if (!layoutDialog.open) layoutDialog.showModal();
+  try {
+    const res = await fetch(`/api/jobs/${job.id}/layout`);
+    if (!res.ok) throw await apiError(res);
+    layoutData = await res.json();
+    const frame = new Image();
+    frame.className = 'layout-frame';
+    frame.alt = '';
+    frame.src = layoutData.frame;
+    await frame.decode();
+    layoutStage.replaceChildren(frame);
+    layoutPos.title = layoutData.title?.pos || null;
+    layoutPos.credit = layoutData.credit?.pos || null;
+    layoutPos.sub = layoutData.sub?.margin ?? null;
+    layoutPos.texts = (layoutData.texts || []).map(item => ({ ...item }));
+    if (layoutData.title) {
+      const card = new Image();
+      card.className = 'layout-card';
+      card.alt = '';
+      card.src = layoutData.title.png;
+      layoutStage.append(card);
+      layoutItem('title', document.createElement('div'));
+    }
+    if (layoutData.credit) {
+      const el = document.createElement('div');
+      el.className = 'layout-credit';
+      el.textContent = layoutData.credit.text;
+      el.style.opacity = String((layoutData.credit.style === 'emboss' ? 0.5 : 1) * layoutData.credit.opacity);
+      layoutItem('credit', el);
+    }
+    if (layoutData.sub) {
+      const el = document.createElement('div');
+      el.className = 'layout-sub';
+      el.textContent = layoutData.sub.text;
+      layoutItem('sub', el);
+    }
+    renderLayoutTexts();
+    layoutSaveBtn.disabled = false;
+  } catch (err) {
+    layoutError.textContent = err.message;
+  }
+}
+
+window.addEventListener('resize', () => { if (layoutDialog.open && layoutData) placeLayout(); });
+document.getElementById('layoutResetBtn').addEventListener('click', () => {
+  layoutPos.title = layoutPos.credit = layoutPos.sub = null;
+  if (layoutData) placeLayout();
+});
+const DRAFT_INPUTS = { title: 'layout_title', credit: 'layout_credit', sub: 'layout_sub' };
+function showDraftLayout() {
+  const set = [...Object.values(DRAFT_INPUTS), 'layout_texts'].some(id => document.getElementById(id).value);
+  document.getElementById('draftLayoutState').textContent = t(set ? 'draft_layout_set' : 'draft_layout_default');
+}
+[...Object.values(DRAFT_INPUTS), 'layout_texts'].forEach(id => document.getElementById(id).addEventListener('change', showDraftLayout));
+showDraftLayout();
+
+// Before a job exists: the same editor on a black 16:9 stage, with sample items from the add form's settings.
+function openDraftLayout() {
+  layoutJobId = null;
+  layoutError.textContent = '';
+  layoutSaveBtn.dataset.i18n = 'layout_save';
+  applyI18n(layoutDialog);
+  const f = form.elements, H = 1080, TOP = 22 / 1080, CARD_H = 66 / 1080;
+  // every item is shown so its place can be set ahead; one whose option is off is drawn faint (the burn won't draw it)
+  const titleOn = f.title_bar.checked && !f.vertical.checked, creditOn = f.show_source.checked;
+  const blank = document.createElement('div');
+  blank.className = 'layout-blank';
+  layoutStage.replaceChildren(blank);
+  if (!layoutDialog.open) layoutDialog.showModal();
+  layoutData = { title: null, credit: null, sub: null };
+  const read = (id, n) => {
+    const v = document.getElementById(id).value;
+    return v ? (n === 1 ? Number(v) : v.split(',').map(Number)) : null;
+  };
+  if (!f.vertical.checked) {  // 9:16 has its own title bands, no card
+    const card = document.createElement('div');
+    card.className = 'layout-card-draft';
+    card.textContent = t('layout_sample_title');
+    if (!titleOn) { card.style.opacity = '0.4'; card.title = t('layout_item_off'); }
+    layoutItem('title', card);
+    const sh = layoutStage.clientHeight, sw = layoutStage.clientWidth;
+    Object.assign(card.style, { fontSize: `${30 / H * sh}px`, padding: `0 ${16 / H * sh}px`, height: `${CARD_H * sh}px` });
+    const half = card.offsetWidth / sw / 2;
+    layoutData.title = { box: [0.5 - half, TOP, 0.5 + half, TOP + CARD_H], default: [0.5, TOP] };
+  }
+  {
+    layoutData.credit = { text: `Cre: ${f.source_credit.value.trim() || t('layout_sample_channel')}`, corner: f.credit_position.value,
+                          style: f.credit_style.value, opacity: Number(f.credit_opacity.value) / 100, below_title: titleOn };
+    const el = document.createElement('div');
+    el.className = 'layout-credit';
+    el.textContent = layoutData.credit.text;
+    el.style.opacity = String((layoutData.credit.style === 'emboss' ? 0.5 : 1) * layoutData.credit.opacity * (creditOn ? 1 : 0.5));
+    if (!creditOn) el.title = t('layout_item_off');
+    layoutItem('credit', el);
+  }
+  if (form.querySelector('[name="job_mode"]:checked')?.value !== 'transform') {
+    layoutData.sub = { text: t('layout_sample_sub'), font_size: Number(f.subtitle_font_size.value) || 22, default: 10 / 288 };
+    const el = document.createElement('div');
+    el.className = 'layout-sub';
+    el.textContent = layoutData.sub.text;
+    layoutItem('sub', el);
+  }
+  layoutPos.title = layoutData.title ? read('layout_title', 2) : null;
+  layoutPos.credit = layoutData.credit ? read('layout_credit', 2) : null;
+  layoutPos.sub = layoutData.sub ? read('layout_sub', 1) : null;
+  try { layoutPos.texts = JSON.parse(document.getElementById('layout_texts').value || '[]'); } catch (_) { layoutPos.texts = []; }
+  renderLayoutTexts();
+  layoutSaveBtn.disabled = false;
+}
+document.getElementById('draftLayoutBtn').addEventListener('click', openDraftLayout);
+
+document.getElementById('layoutForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (!layoutJobId) {  // the black stage: the positions ride along with the add form
+    for (const [item, id] of Object.entries(DRAFT_INPUTS)) {
+      const v = layoutPos[item];
+      const el = document.getElementById(id);
+      el.value = v == null ? '' : [].concat(v).map(n => n.toFixed(4)).join(',');
+      el.dispatchEvent(new Event('change'));
+    }
+    const texts = layoutPos.texts.filter(item => item.text.trim());
+    const textsEl = document.getElementById('layout_texts');
+    textsEl.value = texts.length ? JSON.stringify(texts) : '';
+    textsEl.dispatchEvent(new Event('change'));
+    layoutDialog.close();
+    return;
+  }
+  layoutSaveBtn.disabled = true;
+  try {
+    const res = await fetch(`/api/jobs/${layoutJobId}/layout`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...layoutPos, texts: layoutPos.texts.filter(item => item.text.trim()) }),  // a cleared row is dropped
+    });
+    if (!res.ok) throw await apiError(res);
+    layoutDialog.close();
+    pollQueue();
+  } catch (err) {
+    layoutError.textContent = err.message;
+  } finally {
+    layoutSaveBtn.disabled = false;
+  }
+});
+document.getElementById('closeLayoutBtn').addEventListener('click', () => layoutDialog.close());
+layoutDialog.addEventListener('click', event => { if (event.target === layoutDialog) layoutDialog.close(); });  // backdrop
 
 // ---------------------------------------------------------------- cut a finished video (cut_outputs in app.py)
 const cutDialog = document.getElementById('cutDialog');

@@ -39,6 +39,7 @@ from pipeline.media import CREDIT_FONTS, CREDIT_POSITIONS, CREDIT_STYLES, TITLE_
 from pipeline.separate import separate_background
 from pipeline.subtitle import SubtitleBlock, parse_srt, split_for_display, srt_time_to_seconds, write_srt
 from pipeline.transcribe import FasterWhisperTranscriber, regroup_cues
+from pipeline.title_bar import TITLE_TOP, render_title_bar
 from pipeline.translate import EnViT5Translator, GeminiTranslator, GoogleTranslator, HuggingFaceTranslator
 from pipeline.tts import DUB_PHASES, EdgeTTSEngine, VieNeuTTS, create_vietnamese_dub
 
@@ -577,6 +578,10 @@ async def create_job(
     vertical: str = Form("false"),
     vertical_layout: str = Form("fit"),
     title_bar: str = Form("false"),
+    layout_title: str = Form(""),
+    layout_credit: str = Form(""),
+    layout_sub: str = Form(""),
+    layout_texts: str = Form(""),
     title_top: str = Form(""),
     title_bottom: str = Form(""),
     trim_start: str = Form(""),
@@ -604,6 +609,13 @@ async def create_job(
     if not file and not video_url.strip():
         raise HTTPException(status_code=400, detail="Provide a video file or a YouTube URL.")
     vertical = "true" if vertical == "true" else "false"
+    # positions dragged on the black stage before the job ran ("" = default place); checked before the job dir exists
+    layout_title, layout_credit, layout_sub = (_form_fractions(layout_title, 2), _form_fractions(layout_credit, 2),
+                                               _form_fractions(layout_sub, 1))
+    try:
+        layout_texts = _layout_texts(json.loads(layout_texts) if layout_texts.strip() else None)
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=400, detail="Dòng chữ thêm vào không hợp lệ.")
     vertical_layout = "crop" if vertical_layout == "crop" else "fit"
     title_top, title_bottom = " ".join(title_top.split()), " ".join(title_bottom.split())
     if max(len(title_top), len(title_bottom)) > TITLE_MAX_CHARS:  # drawtext can't wrap: longer won't fit the band
@@ -729,6 +741,10 @@ async def create_job(
             "vertical": vertical,
             "vertical_layout": vertical_layout,
             "title_bar": "true" if title_bar == "true" else "false",
+            "layout_title": layout_title,
+            "layout_credit": layout_credit,
+            "layout_sub": layout_sub,
+            "layout_texts": layout_texts,
             "title_top": title_top,
             "title_bottom": title_bottom,
             "trim_start": trim_start,
@@ -1093,6 +1109,155 @@ def open_job_folder(job_id: str):
     return {"ok": True, "path": str(final or folder)}
 
 
+SUB_MARGIN_DEFAULT = 10 / 288  # libass's MarginV for an SRT (PlayResY 288): measured 39 px under the text at 1080p
+
+
+def _layout_args(opts: dict) -> dict:
+    """burn_subtitles kwargs for the positions dragged in the layout editor; {} for the ones left at their default."""
+    def pair(key):
+        return tuple(float(v) for v in opts[key].split(",")) if opts.get(key) else None
+    out = {"title_xy": pair("layout_title"), "credit_xy": pair("layout_credit"),
+           "sub_margin": float(opts["layout_sub"]) if opts.get("layout_sub") else None,
+           "texts": json.loads(opts["layout_texts"]) if opts.get("layout_texts") else None}
+    return {k: v for k, v in out.items() if v is not None}
+
+
+def _layout_input(job: JobState) -> Path:
+    """The picture the burn starts from: the cut copy when the job was trimmed, else the input."""
+    folder = _job_folder(job)
+    trimmed = folder / "trimmed.mp4"
+    return trimmed if trimmed.is_file() else Path(job.files.get("input", ""))
+
+
+@app.get("/api/jobs/{job_id}/layout")
+def get_layout(job_id: str):
+    """What the layout editor draws: a frame of the video (mirrored like the burn when flip is on), the title card as
+    rendered, the credit and one subtitle line, each with its saved position (null = default place)."""
+    with JOBS_LOCK:
+        job = JOBS.get(job_id)
+        if not job:
+            raise HTTPException(status_code=404, detail="Job not found")
+        opts, src, folder = dict(job.options), _layout_input(job), _job_folder(job)
+        vi_srt = Path(job.files.get("vi_srt", ""))
+    if not src.is_file():
+        raise HTTPException(status_code=404, detail="Job chưa có video để lấy khung hình.")
+    frame = folder / "layout_frame.jpg"
+    duration = float(probe_media(src)["format"]["duration"])
+    at = duration * 0.3
+    if not frame.is_file():
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{at:.2f}", "-i", str(src), "-frames:v", "1",
+                        *(["-vf", "hflip"] if opts.get("flip") == "true" else []), "-q:v", "3", str(frame)],
+                       check=True, stdin=subprocess.DEVNULL, timeout=60)
+    from PIL import Image  # already a dependency of the title card
+    with Image.open(frame) as im:
+        w, h = im.size
+    out = {"frame": f"/api/jobs/{job_id}/layout/frame.jpg?v={int(frame.stat().st_mtime)}", "width": w, "height": h,
+           "title": None, "credit": None, "sub": None, "texts": _layout_args(opts).get("texts", [])}
+    if _title_bar_on(opts):
+        text = opts.get("title_vi") or opts.get("original_stem", "")
+        png = render_title_bar(text, w, h, folder / "layout_title.png")
+        with Image.open(png) as im:  # the card itself (its fill is ~60% opaque), without the soft shadow round it
+            x0, y0, x1, y1 = im.getchannel("A").point(lambda a: 255 if a > 120 else 0).getbbox()
+        out["title"] = {"png": f"/api/jobs/{job_id}/layout/title.png?v={int(png.stat().st_mtime)}",
+                        "box": [x0 / w, y0 / h, x1 / w, y1 / h], "default": [0.5, TITLE_TOP],
+                        "pos": _layout_args(opts).get("title_xy")}
+    credit = _credit_args(opts)
+    if credit:
+        out["credit"] = {"text": credit["credit"], "corner": credit["credit_pos"], "style": credit["credit_style"],
+                         "opacity": credit["credit_opacity"], "pos": _layout_args(opts).get("credit_xy"),
+                         "below_title": out["title"] is not None}
+    if vi_srt.is_file() and opts.get("export_mode") == "burn":
+        blocks = parse_srt(vi_srt.read_text(encoding="utf-8"))
+        line = next((b for b in blocks if srt_time_to_seconds(b.end) >= at), blocks[0] if blocks else None)
+        if line:
+            out["sub"] = {"text": line.text, "font_size": int(opts.get("subtitle_font_size", 22)),
+                          "margin": _layout_args(opts).get("sub_margin"), "default": SUB_MARGIN_DEFAULT}
+    return out
+
+
+@app.get("/api/jobs/{job_id}/layout/{name}")
+def layout_file(job_id: str, name: str):
+    files = {"frame.jpg": ("layout_frame.jpg", "image/jpeg"), "title.png": ("layout_title.png", "image/png")}
+    with JOBS_LOCK:
+        job = JOBS.get(job_id)
+        if not job or name not in files:
+            raise HTTPException(status_code=404, detail="Not found")
+        path = _job_folder(job) / files[name][0]
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Not found")
+    return FileResponse(path, media_type=files[name][1], headers={"Cache-Control": "no-cache"})
+
+
+LAYOUT_TEXTS_MAX, LAYOUT_TEXT_CHARS = 5, 80
+
+
+def _layout_texts(value) -> str:
+    """Free text items from the layout editor, as stored in options: a JSON list of {text, x, y}, "" for none."""
+    if not value:
+        return ""
+    if not isinstance(value, list) or len(value) > LAYOUT_TEXTS_MAX:
+        raise HTTPException(status_code=400, detail=f"Tối đa {LAYOUT_TEXTS_MAX} dòng chữ.")
+    items = []
+    for item in value:
+        text = " ".join(str(item.get("text", "")).split()) if isinstance(item, dict) else ""
+        if not text or len(text) > LAYOUT_TEXT_CHARS:
+            raise HTTPException(status_code=400, detail=f"Mỗi dòng chữ cần 1–{LAYOUT_TEXT_CHARS} ký tự.")
+        x, y = (float(_fractions([item.get("x"), item.get("y")], 2).split(",")[i]) for i in (0, 1))
+        items.append({"text": text, "x": x, "y": y})
+    return json.dumps(items, ensure_ascii=False)
+
+
+def _form_fractions(value: str, n: int) -> str:
+    """A position from the add form ("x,y" or "m"; "" = default place), checked like the editor's JSON."""
+    if not value.strip():
+        return ""
+    try:
+        nums = [float(v) for v in value.split(",")]
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Vị trí phải là số từ 0 đến 1.")
+    return _fractions(nums[0] if n == 1 and len(nums) == 1 else nums, n)
+
+
+def _fractions(value, n: int) -> str:
+    """A position from the editor as stored in options: n numbers in 0..1, "" for null (= default place)."""
+    if value is None:
+        return ""
+    nums = [value] if n == 1 else value
+    if not isinstance(nums, list) or len(nums) != n or not all(isinstance(v, (int, float)) and 0 <= v <= 1 for v in nums):
+        raise HTTPException(status_code=400, detail="Vị trí phải là số từ 0 đến 1.")
+    return ",".join(f"{v:.4f}" for v in nums)
+
+
+@app.post("/api/jobs/{job_id}/layout")
+def save_layout(job_id: str, title: list | None = Body(None), credit: list | None = Body(None), sub: float | None = Body(None),
+                texts: list | None = Body(None)):
+    """Store the dragged positions; a finished job then renders its videos again (like rebuild)."""
+    texts = texts if isinstance(texts, list) else None  # a direct call (tests) gets the Body default
+    values = {"layout_title": _fractions(title, 2), "layout_credit": _fractions(credit, 2), "layout_sub": _fractions(sub, 1),
+              "layout_texts": _layout_texts(texts)}
+    with JOBS_LOCK:
+        job = JOBS.get(job_id)
+        if not job:
+            raise HTTPException(status_code=404, detail="Job not found")
+        if job.status in {"queued", "running"}:
+            raise HTTPException(status_code=409, detail="Job đang chạy hoặc đang chờ; dừng nó trước khi chỉnh vị trí.")
+        for key, value in values.items():
+            if value:
+                job.options[key] = value
+            else:
+                job.options.pop(key, None)
+        rerender = job.status == "done"
+        if rerender:
+            _drop_outputs(job)
+            job.status, job.step, job.error, job.progress = "queued", "Waiting", None, 0
+            job.pause_requested = False
+        job.updated_at = time.time()
+    _save_jobs()
+    if rerender:
+        _enqueue_job(job_id)
+    return {"ok": True, "status": "queued" if rerender else job.status}
+
+
 def _time_seconds(value: str) -> float:
     """A _TIME_RE string (90, 1:30, 1:02:03.5) in seconds."""
     return sum(float(part) * 60 ** i for i, part in enumerate(reversed(value.split(":"))))
@@ -1338,7 +1503,7 @@ def _run_job(job_id: str) -> None:
             flip = opts.get("flip") == "true"
             cover = float(opts.get("cover_bottom", 0))
             font_size = int(opts.get("subtitle_font_size", 22))
-            credit = {**_credit_args(opts), **_vertical_args(opts), **_title_bar_args(job_id, opts)}  # every look kwarg past flip/cover
+            credit = {**_credit_args(opts), **_vertical_args(opts), **_title_bar_args(job_id, opts), **_layout_args(opts)}  # every look kwarg past flip/cover
             state = _begin_step(job_id, "Transforming video", 80, output_burned_video)
             if state is None:
                 burn_subtitles(input_path, None, output_burned_video, font_size=font_size, flip=flip, cover=cover, **credit)
@@ -1484,7 +1649,7 @@ def _run_job(job_id: str) -> None:
         font_size = int(opts.get("subtitle_font_size", 22))
         flip = opts.get("flip") == "true"
         cover = float(opts.get("cover_bottom", 0))
-        credit = {**_credit_args(opts), **_vertical_args(opts), **_title_bar_args(job_id, opts)}  # every look kwarg past flip/cover
+        credit = {**_credit_args(opts), **_vertical_args(opts), **_title_bar_args(job_id, opts), **_layout_args(opts)}  # every look kwarg past flip/cover
         burn_thread, burn_errors = None, []
         if burn and dub and not output_burned_video.exists() and not burned_video_only.exists():
             # The burn doesn't need the dub audio: encode the picture now, in parallel with TTS, and
