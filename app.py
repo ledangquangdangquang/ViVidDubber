@@ -136,6 +136,69 @@ def _queue_worker() -> None:
         finally:
             with QUEUE_LOCK:
                 QUEUE_RUNNING = None
+            _maybe_shutdown()
+
+
+# Power off once the queue is empty (UI switch in the queue header). Not persisted: a restart leaves it off.
+SHUTDOWN_DELAY = 60  # seconds of countdown the UI can cancel
+_SHUTDOWN = {"armed": False, "at": None, "error": None}  # at = epoch seconds of the power-off while counting down
+_SHUTDOWN_LOCK = threading.Lock()
+
+
+def _queue_idle() -> bool:
+    with QUEUE_LOCK:
+        return not QUEUE_PENDING and QUEUE_RUNNING is None
+
+
+def _poweroff_cmd() -> list[str]:
+    if sys.platform == "win32":
+        return ["shutdown", "/s", "/t", "0"]
+    if sys.platform == "darwin":
+        return ["osascript", "-e", 'tell app "System Events" to shut down']
+    return ["systemctl", "poweroff"]  # logind lets the local session user do it without sudo
+
+
+def _maybe_shutdown() -> None:
+    """After a job: when switched on and nothing is left to run, count down and power the machine off."""
+    with _SHUTDOWN_LOCK:
+        if not _SHUTDOWN["armed"] or _SHUTDOWN["at"] or not _queue_idle():
+            return
+        _SHUTDOWN["at"] = time.time() + SHUTDOWN_DELAY
+        _SHUTDOWN["error"] = None
+    _log("--------", f"⏻ queue empty: powering off in {SHUTDOWN_DELAY}s (cancel in the UI)")
+    threading.Thread(target=_shutdown_countdown, name="shutdown", daemon=True).start()
+
+
+def _shutdown_countdown() -> None:
+    while True:
+        time.sleep(1)
+        with _SHUTDOWN_LOCK:
+            if not _SHUTDOWN["armed"]:  # switched off: countdown dropped
+                _SHUTDOWN["at"] = None
+                return
+            if not _queue_idle():  # a new job came in: wait for it, the next finish starts over
+                _SHUTDOWN["at"] = None
+                _log("--------", "⏻ new job queued: power-off postponed")
+                return
+            if time.time() < _SHUTDOWN["at"] or _EXPORT["running"]:  # let a "→ Downloads all" copy finish
+                continue
+            _SHUTDOWN.update(armed=False, at=None)
+        break
+    _save_jobs()
+    _log("--------", "⏻ powering off")
+    try:
+        subprocess.run(_poweroff_cmd(), check=True, capture_output=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as exc:
+        detail = getattr(exc, "stderr", b"") or b""
+        with _SHUTDOWN_LOCK:
+            _SHUTDOWN["error"] = f"{exc} {detail.decode(errors='replace')}".strip()
+        _log("--------", f"✗ power-off failed: {_SHUTDOWN['error']}")
+
+
+def _shutdown_state() -> dict:
+    with _SHUTDOWN_LOCK:
+        left = max(0, round(_SHUTDOWN["at"] - time.time())) if _SHUTDOWN["at"] else None
+        return {"armed": _SHUTDOWN["armed"], "seconds_left": left, "error": _SHUTDOWN["error"]}
 
 
 @asynccontextmanager
@@ -152,9 +215,12 @@ async def _lifespan(_app):
 app = FastAPI(title="Vietnamese Video Dubber", lifespan=_lifespan)
 
 
-def _enqueue_job(job_id: str) -> None:
+def _enqueue_job(job_id: str, front: bool = False) -> None:
+    """Queue a job once (a double click must not run it twice); front = next to run, for [resume]."""
     with QUEUE_LOCK:
-        QUEUE_PENDING.append(job_id)
+        if job_id in QUEUE_PENDING or job_id == QUEUE_RUNNING:
+            return
+        QUEUE_PENDING.insert(0, job_id) if front else QUEUE_PENDING.append(job_id)
         QUEUE_COND.notify()
 
 
@@ -243,31 +309,33 @@ def _add_file(job_id: str, kind: str, path: Path) -> None:
 
 def _begin_step(job_id: str, step: str, progress: int, done_path: Path | None = None) -> str | None:
     """Mark a step as starting. Returns None=run it, False=skip (already done), 'pause'=paused, 'cancel'=cancelled."""
+    with JOBS_LOCK:  # control flags first, also before a skip: a resumed job skips several steps in a row
+        job = JOBS[job_id]
+        control = "cancel" if job.cancel_requested else "pause" if job.pause_requested else None
+    if control == "cancel":
+        _log(job_id, f"✗ cancelled before {step}")
+        return control
+    if control == "pause":
+        _set_step(job_id, step, progress)  # closes the last step's timing; the row shows where it stopped
+        with JOBS_LOCK:
+            JOBS[job_id].status = "paused"
+            JOBS[job_id].paused_step = step
+        _log(job_id, f"⏸ paused before {step}")
+        _save_jobs()
+        return control
     if done_path is not None and done_path.exists():
         _log(job_id, f"↷ {step}: skipped, {done_path.name} already exists")
         return False
     _set_step(job_id, step, progress)
     with JOBS_LOCK:
-        job = JOBS[job_id]
-        if job.cancel_requested:
-            _log(job_id, f"✗ cancelled before {step}")
-            return "cancel"
-        if job.pause_requested:
-            job.status = "paused"
-            job.paused_step = step
-            _log(job_id, f"⏸ paused before {step}")
-            result = "pause"
-        else:
-            job.current_output = str(done_path or "")
-            result = None
+        JOBS[job_id].current_output = str(done_path or "")
     _save_jobs()
-    return result
+    return None
 
 
 def _job_payload(job: JobState) -> dict:
     payload = asdict(job)
     payload.pop("_current_step_start", None)
-    payload.pop("pause_requested", None)
     payload.pop("cancel_requested", None)
     payload.pop("paused_step", None)
     payload.pop("current_output", None)
@@ -886,7 +954,18 @@ def get_queue():
     remaining = [jid for jid in payloads if jid not in order]
     remaining.sort(key=lambda jid: payloads[jid]["created_at"], reverse=True)
     order += remaining
-    return {"jobs": [payloads[jid] for jid in order], "running": running}
+    return {"jobs": [payloads[jid] for jid in order], "running": running, "shutdown": _shutdown_state()}
+
+
+@app.post("/api/shutdown")
+def set_shutdown(armed: bool = Body(..., embed=True)):
+    """Switch "power off when the queue is done" on/off; off also cancels a running countdown."""
+    with _SHUTDOWN_LOCK:
+        _SHUTDOWN["armed"] = bool(armed)
+        _SHUTDOWN["error"] = None
+    # Only the end of a job starts the countdown: switching it on with an idle queue waits for the next batch.
+    _log("--------", f"⏻ power off when the queue is done: {'on' if armed else 'off'}")
+    return _shutdown_state()
 
 
 def _job_status(job_id: str) -> str | None:
@@ -950,17 +1029,22 @@ def resume_job(job_id: str):
         job = JOBS.get(job_id)
         if not job:
             raise HTTPException(status_code=404, detail="Job not found")
-        if job.status == "paused":
+        requeue = job.status == "paused"
+        if job.status == "running" and job.pause_requested:  # pause not reached yet: just keep going
+            job.pause_requested = False
+            job.updated_at = time.time()
+        elif requeue:
             if job.options.pop("review_pending", None):
                 job.options["reviewed"] = "true"  # [resume] on a review stop = keep the translation as is
             job.status = "queued"
             job.pause_requested = False
             job.step = "Waiting"
             job.updated_at = time.time()
-    if job.status == "queued":
-        _save_jobs()
-        _enqueue_job(job_id)
-    return {"ok": True, "status": job.status}
+        status = job.status
+    _save_jobs()
+    if requeue:
+        _enqueue_job(job_id, front=True)  # the user asked for this one: it runs next, not after the whole queue
+    return {"ok": True, "status": status}
 
 
 @app.post("/api/jobs/{job_id}/cancel")

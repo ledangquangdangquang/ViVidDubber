@@ -252,6 +252,10 @@ Default mix: original audio at 10 %, Vietnamese voice at 200 %; set original aud
 - `GET|POST /api/clone-voices`, `DELETE /api/clone-voices/{name}`: saved clone voices
 - `POST /api/preview-voice`: short voice sample
 
+Power off: tick `power off when the queue is done` above the queue; when the last job finishes the computer powers off after a 60 s countdown you can cancel.
+
+Keyboard: everything works without a mouse, vim style. `j`/`k` move between jobs, `f` puts a letter on every button and field (type it to press it), `?` lists all shortcuts.
+
 Burn jobs: in the add dialog, `drag positions on a black frame` sets the places before the video is downloaded (saved in presets); `[positions]` on a job opens a frame of the video where you drag the title card, the credit and the subtitles (up/down) to where you want them, and add up to 5 lines of your own text; saving renders a finished job again.
 
 Finished jobs: `[rebuild]` renders the videos again with the current code (subtitles, translation and voice are reused); `[folder]` shows the finished video in your file manager.

@@ -239,6 +239,8 @@ kbd { display: inline-grid; place-items: center; min-width: 1.6em; padding: 0 0.
 :is(label, summary, .group-title, .check > span)[data-i18n-attr^="title:tip_"] {
   text-decoration: underline dotted var(--color-muted); text-underline-offset: 0.25em; cursor: help;
 }
+.shutdown-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); margin-block-end: var(--space-sm); }
+.shutdown-line[data-urgent] { color: var(--color-warn); }
 .export-line { margin: 0; color: var(--color-muted); font-size: var(--text-sm); }
 .jobline { margin: 0; color: var(--color-muted); font-size: var(--text-sm); }
 .queue-item:is([data-state="done"], [data-state="error"]) .jobline { display: none; }
@@ -493,6 +495,14 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition-duration: 0.01ms !important; }
 }
+.keys-list { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-xs) var(--space-md); margin: var(--space-md) 0 0; }
+.keys-list dt { font-family: var(--font-mono, monospace); color: var(--color-accent); white-space: nowrap; }
+.keys-list dd { margin: 0; }
+/* `f` hints: one label per clickable thing, inside the open dialog (top layer) or the page */
+.hint-layer { position: fixed; inset: 0; z-index: 1000; pointer-events: none; }
+.hint { position: absolute; padding: 0 0.3em; border-radius: var(--radius-inner); background: var(--color-accent-fill); color: var(--color-accent-ink); font: 700 var(--text-sm)/1.3 var(--font-mono, monospace); text-transform: uppercase; box-shadow: 0 0 0 1px var(--color-paper); }
+.hint[data-off] { display: none; }
+.hint b { opacity: 0.45; font-weight: 700; }
 @keyframes sheet-in { from { transform: translateX(1.5rem); opacity: 0; } }
 @keyframes spin-dots { 0% { content: "⠋"; } 25% { content: "⠙"; } 50% { content: "⠸"; } 75% { content: "⠴"; } }
 </style>
@@ -519,6 +529,7 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
     <button type="button" class="btn theme-toggle palette-toggle" data-pick="matcha" aria-pressed="false" data-i18n-attr="aria-label:matcha_toggle;title:matcha_toggle">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19c0-9 5-14 15-14 0 10-5 15-14 15z"/><path d="M5 19l8-8"/></svg>
     </button>
+    <button type="button" class="btn theme-toggle" id="keysBtn" aria-haspopup="dialog" data-i18n-attr="aria-label:keys_hint;title:keys_hint"><kbd>?</kbd></button>
     <button type="button" class="btn btn-primary" id="openAddBtn" aria-haspopup="dialog"><span data-i18n="add_video">+ add video</span> <kbd>N</kbd></button>
   </div>
 </header>
@@ -542,12 +553,15 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
         <button type="button" class="btn" id="clearDoneBtn" hidden data-i18n-attr="title:tip_clear_done"></button>
         <button type="button" class="btn" id="exportAllBtn" hidden data-i18n-attr="title:tip_export_all"></button>
         <a class="btn" id="downloadAllBtn" href="/api/jobs/download-all" hidden data-i18n="download_all" data-i18n-attr="title:tip_download_all">↓ download all .zip</a>
+        <label class="check"><input id="shutdownToggle" type="checkbox"><span class="box" aria-hidden="true"></span><span data-i18n="shutdown" data-i18n-attr="title:tip_shutdown">power off when the queue is done</span></label>
       </div>
     </div>
     <div class="export-progress" id="exportProgress" hidden>
       <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" data-i18n-attr="aria-label:export_all_busy"></div>
       <p class="export-line" aria-live="polite"></p>
     </div>
+    <p class="export-line shutdown-line" id="shutdownLine" role="status" hidden><span id="shutdownText"></span>
+      <button type="button" class="btn" id="shutdownCancelBtn" data-i18n="shutdown_cancel">cancel power-off</button></p>
     <div class="queue-list" id="queueList" data-i18n-attr="aria-label:job_list"></div>
     <p class="empty" id="queueEmpty"><span data-i18n="empty_a">Queue is empty. Press </span><kbd data-i18n="add_video">+ add video</kbd><span data-i18n="empty_b"> or </span><kbd>N</kbd>.</p>
     <div class="error" id="errorBox" role="alert"></div>
@@ -955,6 +969,14 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
   </form>
 </dialog>
 
+<dialog class="sheet" id="keysDialog" aria-labelledby="keysTitle">
+  <header class="sheet-head">
+    <h2 id="keysTitle" data-i18n="keys_title">keyboard shortcuts</h2>
+    <button type="button" class="ctl-btn" id="closeKeysBtn" data-i18n-attr="aria-label:close">esc</button>
+  </header>
+  <div class="sheet-body"><dl class="keys-list" id="keysList"></dl></div>
+</dialog>
+
 <dialog class="sheet" id="srtDialog" aria-labelledby="srtTitle">
   <form id="srtForm">
     <header class="sheet-head">
@@ -1041,6 +1063,15 @@ const I18N = {
     separate_help: '"Original audio" then sets the music level: 60–100% works well. First run downloads an ~80 MB model.',
     music: 'add music', music_help: 'Loops under the whole voice-over. Empty = no music.', music_volume: 'music level',
     submit: 'Add to queue', adding_links: 'Adding links…', uploading: 'Uploading…',
+    shutdown: 'power off when the queue is done', shutdown_cancel: 'cancel power-off',
+    tip_shutdown: 'When the last waiting job finishes, the computer powers off after a 60 s countdown you can cancel here. Paused jobs do not hold it back. Turns itself off after use and when the server restarts.',
+    shutdown_armed: 'The computer powers off when the queue is done.', shutdown_in: 'Powering off in {s} s…', shutdown_failed: 'Power-off failed: {e}',
+    keys_title: 'keyboard shortcuts', keys_hint: 'Press ? for keyboard shortcuts',
+    k_jk: 'next / previous job', k_gG: 'first / last job', k_enter: 'pin the job (its video and details)', k_esc: 'unpin; leave a text field; close a dialog',
+    k_filters: 'filter: all / running / waiting / done / failed', k_n: 'add videos',
+    k_f: 'hints: a letter on every button, link and field (dialogs too); type it to press or focus that thing',
+    k_p: 'pause / resume the job', k_x: 'cancel / delete the job (asks first)', k_e: 'edit subtitles', k_l: 'positions', k_c: 'cut a part out',
+    k_r: 'rebuild', k_o: 'open its folder', k_d: 'download the video', k_D: 'copy the video to Downloads', k_v: 'play / pause the preview', k_help: 'this list',
     pick_from: 'from', pick_to: 'to', pick_range: 'select only these', pick_all: 'all', pick_none: 'none', pick_count: '{n}/{total} selected',
     tip_pick_range: 'Ticks the videos numbered from–to and unticks every other one. Videos already done or queued stay unticked.',
     not_analyzed: 'Link not analyzed yet. Press "analyze", then pick videos.', none_selected: 'No video selected.',
@@ -1073,7 +1104,9 @@ const I18N = {
     srt_issue_number: 'Number {n} from the source is missing.', srt_issue_name: '"{n}" is kept as is in line {k} but missing here.',
     srt_issue_variant: 'Same source as line {k}, translated differently.', srt_issue_fast: '{c} chars/s: too long for its time, the voice will be sped up.',
     ctl_cancel: 'cancel', ctl_cancel_title: 'Cancel job', ctl_remove_title: 'Delete job and its files', confirm_remove: 'Delete job "{name}" and its output files?',
-    chip_running: 'running {p}%', chip_queued: 'queued #{n}', chip_paused: 'paused', chip_done: 'done {t}', chip_error: 'error',
+    chip_running: 'running {p}%', chip_pausing: 'pausing…', chip_queued: 'queued #{n}', chip_paused: 'paused',
+    pausing_line: 'stops when this step ends ({s}) · resume = keep going', paused_line: 'paused before {s} · resume runs it next',
+    ctl_unpause_title: 'Keep running (drop the pause)', chip_done: 'done {t}', chip_error: 'error',
     warning: 'Warning: {w}', dl_burned_orig: 'vi_burned.mp4 (original audio)', export_btn: '→ Downloads', export_done: '✓ copied to Downloads',
     stats: '{n} jobs · {d} done · total processing {tt} · avg {at}/job',
     running_line: 'Running: {name} · {step} · {p}%', summary: '{w} queued · {f} done',
@@ -1174,6 +1207,15 @@ const I18N = {
     separate_help: 'Khi bật, thanh "audio gốc" chỉnh mức nhạc nền: nên đặt 60–100%. Lần đầu tải model ~80 MB.',
     music: 'chèn nhạc nền', music_help: 'Lặp lại suốt video, nằm dưới giọng Việt. Để trống = không chèn.', music_volume: 'mức nhạc',
     submit: 'Thêm vào hàng đợi', adding_links: 'Đang thêm link…', uploading: 'Đang upload…',
+    shutdown: 'tắt máy khi xong hàng đợi', shutdown_cancel: 'huỷ tắt máy',
+    tip_shutdown: 'Khi job cuối trong hàng đợi xong, máy tắt sau 60 giây đếm ngược (huỷ được ở đây). Job đang tạm dừng không giữ máy lại. Tự tắt chế độ này sau khi dùng và khi server khởi động lại.',
+    shutdown_armed: 'Máy sẽ tắt khi xong hàng đợi.', shutdown_in: 'Tắt máy sau {s} giây…', shutdown_failed: 'Tắt máy thất bại: {e}',
+    keys_title: 'phím tắt', keys_hint: 'Bấm ? để xem phím tắt',
+    k_jk: 'job kế / job trước', k_gG: 'job đầu / job cuối', k_enter: 'ghim job (xem video và chi tiết)', k_esc: 'bỏ ghim; thoát ô nhập; đóng hộp thoại',
+    k_filters: 'lọc: tất cả / đang chạy / đang chờ / xong / lỗi', k_n: 'thêm video',
+    k_f: 'gợi ý: gắn chữ cái lên mọi nút, link và ô nhập (cả trong hộp thoại); gõ chữ đó để bấm hoặc nhảy vào',
+    k_p: 'tạm dừng / chạy tiếp job', k_x: 'huỷ / xoá job (có hỏi lại)', k_e: 'sửa phụ đề', k_l: 'vị trí', k_c: 'cắt bớt một đoạn',
+    k_r: 'làm lại', k_o: 'mở thư mục', k_d: 'tải video', k_D: 'chép video vào Downloads', k_v: 'phát / dừng video xem trước', k_help: 'bảng này',
     pick_from: 'từ', pick_to: 'đến', pick_range: 'chỉ chọn khoảng này', pick_all: 'chọn hết', pick_none: 'bỏ hết', pick_count: 'đã chọn {n}/{total}',
     tip_pick_range: 'Tick các video số từ–đến và bỏ tick mọi video khác. Video đã làm hoặc đang chờ vẫn để trống.',
     not_analyzed: 'Chưa phân tích link. Bấm "phân tích" rồi chọn video.', none_selected: 'Chưa chọn video nào.',
@@ -1206,7 +1248,9 @@ const I18N = {
     srt_issue_number: 'Thiếu số {n} của câu gốc.', srt_issue_name: '"{n}" giữ nguyên ở câu {k} nhưng ở đây không có.',
     srt_issue_variant: 'Cùng câu gốc với câu {k} nhưng dịch khác.', srt_issue_fast: '{c} ký tự/giây: dài so với thời gian, giọng đọc sẽ bị tua nhanh.',
     ctl_cancel: 'huỷ', ctl_cancel_title: 'Huỷ job', ctl_remove_title: 'Xoá job và file của nó', confirm_remove: 'Xoá job "{name}" cùng các file đầu ra?',
-    chip_running: 'chạy {p}%', chip_queued: 'chờ #{n}', chip_paused: 'dừng', chip_done: 'xong {t}', chip_error: 'lỗi',
+    chip_running: 'chạy {p}%', chip_pausing: 'đang dừng…', chip_queued: 'chờ #{n}', chip_paused: 'dừng',
+    pausing_line: 'sẽ dừng khi xong bước này ({s}) · bấm tiếp = chạy tiếp luôn', paused_line: 'dừng trước {s} · bấm tiếp = chạy ngay sau job hiện tại',
+    ctl_unpause_title: 'Chạy tiếp (bỏ lệnh dừng)', chip_done: 'xong {t}', chip_error: 'lỗi',
     warning: 'Cảnh báo: {w}', dl_burned_orig: 'vi_burned.mp4 (audio gốc)', export_btn: '→ Downloads', export_done: '✓ đã chép vào Downloads',
     stats: 'Tổng {n} job · {d} xong · Tổng thời gian xử lý {tt} · TB {at}/job',
     running_line: 'Đang chạy: {name} · {step} · {p}%', summary: '{w} chờ · {f} xong',
@@ -1561,12 +1605,6 @@ function openAdd() { if (!addDialog.open) addDialog.showModal(); }
 document.getElementById('openAddBtn').addEventListener('click', openAdd);
 document.getElementById('closeAddBtn').addEventListener('click', () => addDialog.close());
 addDialog.addEventListener('click', event => { if (event.target === addDialog) addDialog.close(); });  // backdrop
-document.addEventListener('keydown', event => {
-  if (event.key !== 'n' && event.key !== 'N') return;
-  if (event.ctrlKey || event.metaKey || event.altKey || event.target.closest('input, select, textarea')) return;
-  event.preventDefault();
-  openAdd();
-});
 
 // ---------------------------------------------------------------- helpers
 function setBadge(count) {
@@ -2054,6 +2092,7 @@ async function pollQueue() {
       errorBox.textContent = '';
     }
     renderQueue(data.jobs || []);
+    renderShutdown(data.shutdown);
   } catch (error) {
     // Keep polling: a server restart is a few seconds, and the next answer clears the error.
     pollFailed = true;
@@ -2061,6 +2100,35 @@ async function pollQueue() {
   }
 }
 let pollFailed = false;
+
+// "power off when the queue is done": the server holds the switch, so it works with the tab closed
+const shutdownToggle = document.getElementById('shutdownToggle');
+let shutdownBusy = false;  // a POST in flight: don't let a poll flip the box back
+function renderShutdown(state) {
+  if (!state) return;
+  if (!shutdownBusy) shutdownToggle.checked = state.armed;
+  const line = document.getElementById('shutdownLine');
+  const counting = state.seconds_left != null;
+  line.hidden = !(state.armed || state.error);
+  line.toggleAttribute('data-urgent', counting);
+  document.getElementById('shutdownText').textContent = state.error ? t('shutdown_failed', { e: state.error })
+    : counting ? t('shutdown_in', { s: state.seconds_left }) : t('shutdown_armed');
+  document.getElementById('shutdownCancelBtn').hidden = !state.armed;
+}
+async function setShutdown(armed) {
+  shutdownBusy = true;
+  try {
+    const res = await fetch('/api/shutdown', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ armed }) });
+    if (!res.ok) throw new Error(await res.text());
+    renderShutdown(await res.json());
+  } catch (err) {
+    finishWithError(err);
+  } finally {
+    shutdownBusy = false;
+  }
+}
+shutdownToggle.addEventListener('change', () => setShutdown(shutdownToggle.checked));
+document.getElementById('shutdownCancelBtn').addEventListener('click', () => setShutdown(false));
 
 function ctlButton(cls, labelKey, titleKey, onClick) {
   const btn = document.createElement('button');
@@ -2160,16 +2228,19 @@ function updateRow(article, job) {
   article.dataset.state = state;
   article.dataset.selected = String(job.id === selectedJobId);
   ui.chip.dataset.state = state;
+  // pausing: the worker stops at the next step boundary; until then the row says so and [resume] undoes it
+  const pausing = state === 'running' && job.pause_requested;
   ui.chip.textContent = {
-    running: t('chip_running', { p: job.progress }),
+    running: pausing ? t('chip_pausing') : t('chip_running', { p: job.progress }),
     queued: t('chip_queued', { n: job.queue_position ?? '?' }),
     paused: t(job.options?.review_pending === 'true' ? 'chip_review' : 'chip_paused'),
     done: t('chip_done', { t: humanTime(job.total_elapsed) }),
     error: t('chip_error'),
   }[state];
 
-  ui.pause.hidden = state === 'done' || state === 'error' || state === 'paused';
-  ui.resume.hidden = state !== 'paused';
+  ui.pause.hidden = state === 'done' || state === 'error' || state === 'paused' || pausing;
+  ui.resume.hidden = !(state === 'paused' || pausing);
+  ui.resume.title = t(pausing ? 'ctl_unpause_title' : 'ctl_resume_title');
   // vi.srt can be edited whenever the worker is not on the job: a review stop, a pause, or after it ended.
   ui.editSubs.hidden = !(job.files?.vi_srt && (state === 'paused' || state === 'done' || state === 'error'));
   ui.cut.hidden = state !== 'done';
@@ -2188,7 +2259,10 @@ function updateRow(article, job) {
   const progress = Math.max(0, Math.min(100, job.progress || 0));
   ui.progressTrack.setAttribute('aria-valuenow', String(progress));
   ui.progressTrack.style.setProperty('--pct', progress + '%');
-  ui.line.textContent = state === 'queued' ? t('st_waiting') : `${stepText(job)} · ${progress}%`;
+  ui.line.textContent = state === 'queued' ? t('st_waiting')
+    : pausing ? `${t('pausing_line', { s: stepText(job) })} · ${progress}%`
+    : state === 'paused' && job.options?.review_pending !== 'true' && job.step !== 'Paused' ? t('paused_line', { s: stepText(job) })
+    : `${stepText(job)} · ${progress}%`;
 
   ui.error.textContent = job.error || '';
   ui.warn.textContent = (job.translation_warnings || []).map(w => t('warning', { w })).join('\n');
@@ -2226,6 +2300,146 @@ function updateRow(article, job) {
     ui.outputs.append(link, exportBtn);
   }
 }
+
+// ---------------------------------------------------------------- keyboard (vim style)
+// Every feature works without a mouse: j/k + one key per row action, and `f` hints for everything else.
+const KEY_HELP = [['j / k', 'k_jk'], ['g g / G', 'k_gG'], ['Enter', 'k_enter'], ['Esc', 'k_esc'], ['1 – 5', 'k_filters'], ['n', 'k_n'],
+  ['f', 'k_f'], ['p', 'k_p'], ['x', 'k_x'], ['e', 'k_e'], ['l', 'k_l'], ['c', 'k_c'], ['r', 'k_r'], ['o', 'k_o'], ['d', 'k_d'],
+  ['D', 'k_D'], ['v', 'k_v'], ['?', 'k_help']];
+const keysDialog = document.getElementById('keysDialog');
+function openKeys() {
+  document.getElementById('keysList').replaceChildren(...KEY_HELP.flatMap(([key, label]) => {
+    const dt = document.createElement('dt'), dd = document.createElement('dd');
+    dt.textContent = key;
+    dd.textContent = t(label);
+    return [dt, dd];
+  }));
+  if (!keysDialog.open) keysDialog.showModal();
+}
+document.getElementById('closeKeysBtn').addEventListener('click', () => keysDialog.close());
+document.getElementById('keysBtn').addEventListener('click', openKeys);
+keysDialog.addEventListener('click', event => { if (event.target === keysDialog) keysDialog.close(); });  // backdrop
+
+const TYPING = 'textarea, select, [contenteditable="true"], input:not([type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"], [type="reset"])';
+const HINT_TARGETS = 'a[href], button, video[controls], input:not([type="hidden"]), select, textarea, summary, [tabindex]:not([tabindex="-1"])';
+const HINT_CHARS = 'asdfjklghqwertyuiopzxcvbnm';
+let hints = null;  // {layer, items: [{code, el, label}], typed} while `f` is on
+
+function topDialog() {
+  return document.activeElement?.closest('dialog[open]') || [...document.querySelectorAll('dialog[open]')].pop() || null;
+}
+function startHints() {
+  const scope = topDialog() || document.body;
+  const seen = [];
+  scope.querySelectorAll(HINT_TARGETS).forEach(el => {
+    if (el.disabled || el.closest('[hidden], [inert]') || (scope === document.body && el.closest('dialog'))) return;
+    const anchor = el.matches('.check input') ? el.closest('label') : el;  // the real checkbox is an invisible 0-opacity box
+    const box = anchor.getBoundingClientRect();
+    if (!box.width || !box.height || box.bottom < 0 || box.right < 0 || box.top > innerHeight || box.left > innerWidth) return;
+    // drop what is scrolled out of its panel or covered: the thing on top of its centre must be it
+    const hit = document.elementFromPoint(Math.min(box.left + box.width / 2, innerWidth - 1), Math.min(Math.max(box.top + box.height / 2, 0), innerHeight - 1));
+    if (!hit || !(anchor.contains(hit) || hit.contains(anchor) || el.contains(hit))) return;
+    if (seen.some(other => other.anchor === anchor)) return;
+    seen.push({ el, anchor, box });
+  });
+  if (!seen.length) return;
+  const width = seen.length <= HINT_CHARS.length ? 1 : 2;  // one letter, else two for every hint (prefix-free)
+  const layer = document.createElement('div');
+  layer.className = 'hint-layer';
+  const items = seen.map(({ el, box }, i) => {
+    const code = width === 1 ? HINT_CHARS[i] : HINT_CHARS[Math.floor(i / HINT_CHARS.length)] + HINT_CHARS[i % HINT_CHARS.length];
+    const label = document.createElement('span');
+    label.className = 'hint';
+    label.textContent = code;
+    label.style.left = `${Math.max(0, box.left)}px`;
+    label.style.top = `${Math.max(0, box.top)}px`;
+    layer.append(label);
+    return { code, el, label };
+  });
+  scope.append(layer);
+  hints = { layer, items, typed: '' };
+}
+function stopHints() {
+  hints?.layer.remove();
+  hints = null;
+}
+function pressHinted(el) {
+  el.focus({ preventScroll: true });
+  if (!el.matches(`${TYPING}, input[type="range"]`)) el.click();  // fields just get focus, ready for typing / arrows
+}
+document.addEventListener('keydown', event => {  // capture: hint letters must not reach the page or close the dialog
+  if (!hints) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (event.key === 'Escape') return stopHints();
+  if (event.key === 'Backspace') hints.typed = hints.typed.slice(0, -1);
+  else if (event.key.length === 1 && HINT_CHARS.includes(event.key.toLowerCase())) hints.typed += event.key.toLowerCase();
+  else return;
+  const match = hints.items.filter(item => item.code.startsWith(hints.typed));
+  if (!match.length) return stopHints();
+  if (match.length === 1 && match[0].code === hints.typed) {
+    const { el } = match[0];
+    stopHints();
+    return pressHinted(el);
+  }
+  hints.items.forEach(item => {
+    item.label.toggleAttribute('data-off', !item.code.startsWith(hints.typed));
+    item.label.innerHTML = '';
+    const done = document.createElement('b');
+    done.textContent = item.code.slice(0, hints.typed.length);
+    item.label.append(done, item.code.slice(hints.typed.length));
+  });
+}, true);
+
+function visibleRows() { return [...queueList.querySelectorAll('.queue-item:not([hidden])')]; }
+function currentRow() { return document.activeElement?.closest('.queue-item:not([hidden])') || rowCache.get(selectedJobId) || null; }
+function focusRow(row) {
+  if (!row) return;
+  row.focus();
+  row.scrollIntoView({ block: 'nearest' });
+}
+function pressIfShown(btn) { if (btn && !btn.hidden && !btn.disabled) btn.click(); }
+let lastKey = '', lastKeyAt = 0;  // for `g g`
+document.addEventListener('keydown', event => {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing || event.defaultPrevented) return;
+  const target = event.target;
+  if (target.closest?.(TYPING)) {  // insert mode: keys are text; Esc leaves the field, a second Esc closes the dialog
+    if (event.key === 'Escape') { event.preventDefault(); target.blur(); }
+    return;
+  }
+  const key = event.key, dialog = topDialog();
+  const gg = key === 'g' && lastKey === 'g' && event.timeStamp - lastKeyAt < 800;
+  lastKey = key;
+  lastKeyAt = event.timeStamp;
+  if (key === 'f') { event.preventDefault(); return startHints(); }
+  if (key === '?') { event.preventDefault(); return openKeys(); }
+  if (dialog) return;  // inside a dialog: Tab, Space, arrows, Esc and `f` do the work
+  const rows = visibleRows(), row = currentRow(), ui = row?._ui;
+  const move = step => focusRow(rows[Math.max(0, Math.min(rows.length - 1, rows.indexOf(row) + step))] || rows[0]);
+  const actions = {
+    j: () => move(row && rows.includes(row) ? 1 : 0), ArrowDown: () => row && move(1),
+    k: () => move(row && rows.includes(row) ? -1 : 0), ArrowUp: () => row && move(-1),
+    G: () => focusRow(rows.at(-1)), g: () => gg && focusRow(rows[0]),
+    n: openAdd, N: openAdd,
+    Escape: () => { if (selectedJobId) selectJob(selectedJobId); },
+    v: () => { if (videoPreview.src) videoPreview.paused ? videoPreview.play().catch(() => {}) : videoPreview.pause(); },
+    p: () => ui && pressIfShown(ui.pause.hidden ? ui.resume : ui.pause),
+    x: () => {
+      if (!ui) return;
+      if (!ui.cancel.hidden) { if (confirm(t('confirm_remove', { name: ui.name.textContent }))) pressIfShown(ui.cancel); }
+      else pressIfShown(ui.remove);  // asks itself
+    },
+    e: () => ui && pressIfShown(ui.editSubs), l: () => ui && pressIfShown(ui.layout), c: () => ui && pressIfShown(ui.cut),
+    r: () => ui && pressIfShown(ui.rebuild), o: () => ui && pressIfShown(ui.openFolder),
+    d: () => row?.querySelector('a.download')?.click(), D: () => pressIfShown(row?.querySelector('button.export')),
+  };
+  ['all', 'running', 'waiting', 'done', 'error'].forEach((filter, i) => {
+    actions[String(i + 1)] = () => pressIfShown(queueFilters.querySelector(`[data-filter="${filter}"]`));
+  });
+  if (!actions[key] || (key.startsWith('Arrow') && target !== row)) return;  // arrows only steer when a row has focus
+  event.preventDefault();
+  actions[key]();
+});
 
 // status filters (left column): paused jobs (incl. subtitle review) count as waiting
 const queueFilters = document.getElementById('queueFilters');

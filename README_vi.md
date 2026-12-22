@@ -234,6 +234,10 @@ Mức trộn mặc định: audio gốc 10%, giọng Việt 200%; đặt audio g
 - `GET|POST /api/clone-voices`, `DELETE /api/clone-voices/{name}`: giọng clone đã lưu
 - `POST /api/preview-voice`: đoạn giọng nghe thử
 
+Tắt máy: tick `tắt máy khi xong hàng đợi` trên đầu hàng đợi; job cuối xong thì máy tắt sau 60 giây đếm ngược (huỷ được).
+
+Bàn phím: mọi tính năng dùng được không cần chuột, kiểu vim. `j`/`k` chuyển job, `f` gắn chữ cái lên mọi nút và ô nhập (gõ chữ đó để bấm), `?` xem hết phím tắt.
+
 Job burn: trong form thêm video, `kéo vị trí trên nền đen` đặt vị trí trước khi tải video (lưu vào preset); `[vị trí]` trên job mở một khung hình của video để kéo thẻ tiêu đề, chữ Cre và phụ đề (lên xuống) đến chỗ bạn muốn, và thêm tối đa 5 dòng chữ tuỳ ý; lưu lại thì job đã xong được render lại.
 
 Job đã xong: `[làm lại]` render lại video với code hiện tại (dùng lại phụ đề, bản dịch và giọng đọc); `[thư mục]` mở video thành phẩm trong trình quản lý file.
