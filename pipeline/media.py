@@ -195,6 +195,10 @@ def probe_media(video_path: Path) -> dict:
     return json.loads(result.stdout)
 
 
+def has_audio(path: Path) -> bool:
+    return any(s.get("codec_type") == "audio" for s in probe_media(path).get("streams", []))
+
+
 def extract_audio(video_path: Path, output_audio_path: Path, sample_rate: int = 16000, channels: int = 1) -> Path:
     require_tool("ffmpeg")
     output_audio_path.parent.mkdir(parents=True, exist_ok=True)
@@ -220,6 +224,8 @@ def mux_soft_subtitles(video_path: Path, srt_path: Path, output_path: Path) -> P
         "-y",
         "-i", str(video_path),
         "-i", str(srt_path),
+        # Explicit: ffmpeg's own pick is the input's subtitle track (an MKV with English subs), not ours.
+        "-map", "0:v:0", "-map", "0:a:0?", "-map", "1:s:0",
         "-c", "copy",
         "-c:s", "mov_text",
         "-metadata:s:s:0", "language=vie",

@@ -7,13 +7,14 @@ import math
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import time
 
 import soundfile as sf
 
 from . import MODEL_LOAD_LOCK
-from .media import probe_media, require_tool, run_command
+from .media import has_audio, probe_media, require_tool, run_command
 from .subtitle import SubtitleBlock, srt_time_to_seconds
 
 SAMPLE_RATE = 44100
@@ -405,17 +406,13 @@ def create_vietnamese_dub(
     _mix_delayed_clips(final_clips, dub_audio, total_duration)
 
     _phase("mix_sec")
-    for clip_path, _ in final_clips:
-        if "_stretched" in clip_path.name:
-            try:
-                clip_path.unlink()
-            except OSError:
-                pass
-
     _mux_dub_audio(
         video_path, dub_audio, output_path, voice_volume, background_volume, background_audio,
         music_audio if music_volume > 0 else None, music_volume,
     )
+    # Rebuilt from tts_cache on every render; kept, they took ~90 MB per job.
+    shutil.rmtree(clips_dir, ignore_errors=True)
+    dub_audio.unlink(missing_ok=True)
     _phase("mux_sec")
     return output_path
 
@@ -522,7 +519,7 @@ def _mux_dub_audio(
     require_tool("ffmpeg")
     vc_vol = max(0.1, min(3.0, voice_volume))
     inputs = ["-i", str(video_path), "-i", str(audio_path)]
-    if background_volume > 0:
+    if background_volume > 0 and (background_audio or has_audio(video_path)):  # a silent video has no track to mix
         bg_vol = max(0.0, min(1.0, background_volume))
         if background_audio:
             inputs += ["-i", str(background_audio)]

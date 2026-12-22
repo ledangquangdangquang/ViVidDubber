@@ -20,6 +20,9 @@ def test_read_stats_file():
 
         assert _read_stats_file(path) == rows
 
+        path.write_text('[{"job_id": "a"', encoding="utf-8")  # cut off by a power loss
+        assert _read_stats_file(path) == [] and (Path(d) / "stats.damaged.json").exists()
+
 
 if __name__ == "__main__":
     test_read_stats_file()

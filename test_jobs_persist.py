@@ -1,6 +1,8 @@
-"""Self-check: jobs.json survives a restart, and cleanup waits for the queue. Run: python test_jobs_persist.py"""
+"""Self-check: jobs.json survives a restart, finished jobs are never deleted on their own. Run: python test_jobs_persist.py"""
+import json
 import tempfile
 import time
+from dataclasses import asdict
 from pathlib import Path
 
 import app
@@ -11,14 +13,14 @@ def _job(root: Path, job_id: str, **kw) -> app.JobState:
     return app.JobState(id=job_id, files={"input": str(root / job_id / "input.mp4")}, **kw)
 
 
-def test_restart_and_cleanup():
+def test_restart():
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
         app._JOBS_FILE = root / "jobs.json"
         jobs = [
             _job(root, "queued", status="queued", created_at=1),
             _job(root, "running", status="running", created_at=2, current_output=str(root / "running" / "audio.wav")),
-            _job(root, "done", status="done", created_at=3),
+            _job(root, "done", status="done", created_at=3, cancel_requested=True, updated_at=1),  # old, stale cancel
             _job(root, "paused", status="paused", created_at=4),
             _job(root, "pausing", status="running", pause_requested=True, created_at=5),
             _job(root, "cancelling", status="running", cancel_requested=True, created_at=6),
@@ -36,12 +38,23 @@ def test_restart_and_cleanup():
         assert not (root / "cancelling").exists()
         assert not (root / "running" / "audio.wav").exists()  # partial output dropped, the step reruns
 
-        app.JOBS["done"].updated_at = time.time() - app.JOB_TTL_SECONDS - 1
-        app._cleanup_jobs()
-        assert "done" in app.JOBS  # queue still busy: keep finished outputs
+        assert (root / "done").exists() and not app.JOBS["done"].cancel_requested
         app.QUEUE_PENDING.clear()
-        app._cleanup_jobs()
-        assert "done" not in app.JOBS and not (root / "done").exists()
+        app.JOBS.clear()
+
+
+def test_odd_rows_do_not_lose_the_list():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        app._JOBS_FILE = root / "jobs.json"
+        rows = [asdict(_job(root, "a", status="done")), {**asdict(_job(root, "b", status="done")), "from_a_newer_version": 1}]
+        app._JOBS_FILE.write_text(json.dumps(rows), encoding="utf-8")
+        app._load_jobs()
+        assert set(app.JOBS) == {"a", "b"} and not list(root.glob("jobs.damaged-*"))
+        app.JOBS.clear()
+        app._JOBS_FILE.write_text(json.dumps([*rows, {"no": "id"}]), encoding="utf-8")
+        app._load_jobs()
+        assert set(app.JOBS) == {"a", "b"} and len(list(root.glob("jobs.damaged-*"))) == 1
         app.JOBS.clear()
 
 
@@ -87,6 +100,7 @@ def test_clear_done():
 if __name__ == "__main__":
     test_queue_wait_not_timed()
     test_clear_done()
-    test_restart_and_cleanup()
+    test_restart()
+    test_odd_rows_do_not_lose_the_list()
     test_video_statuses()
     print("ok")

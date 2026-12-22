@@ -7,7 +7,7 @@ from pathlib import Path
 from fastapi import HTTPException, UploadFile
 
 import app
-from pipeline.media import probe_media
+from pipeline.media import mux_soft_subtitles, probe_media
 from pipeline.tts import _mux_dub_audio
 
 
@@ -41,6 +41,26 @@ def test_short_music_loops_under_whole_video():
             _ffmpeg("-sseof", "-1", "-i", str(mixed), "-vn", str(tail))
             assert _mean_db(tail) > -40, _mean_db(tail)
             assert _mean_db(mixed) > _mean_db(plain)
+
+
+def test_silent_video_can_be_dubbed():
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Path(tmp)
+        _ffmpeg("-f", "lavfi", "-i", "color=c=black:s=64x64:d=2", "-c:v", "libx264", str(d / "v.mp4"))
+        _ffmpeg("-f", "lavfi", "-i", "sine=f=220:d=2", str(d / "dub.wav"))
+        _mux_dub_audio(d / "v.mp4", d / "dub.wav", d / "out.mp4", 1.0, 0.1)
+        assert _mean_db(d / "out.mp4") > -40
+
+
+def test_soft_subtitles_replace_the_inputs_own():
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Path(tmp)
+        for name in ("english", "viet"):
+            (d / f"{name}.srt").write_text(f"1\n00:00:00,000 --> 00:00:01,000\n{name}\n")
+        _ffmpeg("-f", "lavfi", "-i", "color=c=black:s=64x64:d=2", "-i", str(d / "english.srt"), "-c:v", "libx264", "-c:s", "srt", str(d / "in.mkv"))
+        mux_soft_subtitles(d / "in.mkv", d / "viet.srt", d / "out.mp4")
+        _ffmpeg("-i", str(d / "out.mp4"), "-map", "0:s", str(d / "out.srt"))
+        assert "viet" in (d / "out.srt").read_text() and "english" not in (d / "out.srt").read_text()
 
 
 def test_upload_must_be_audio():

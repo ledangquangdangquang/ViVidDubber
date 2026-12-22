@@ -100,7 +100,27 @@ def test_gemini_falls_back_when_overloaded():
         urllib.request.urlopen, time.sleep = real, real_sleep
 
 
+def test_google_merged_lines_are_redone_one_by_one():
+    import io, json, time, urllib.parse, urllib.request
+    from pipeline.translate import GoogleTranslator
+
+    def fake_urlopen(req, timeout):
+        text = urllib.parse.parse_qs(urllib.parse.urlsplit(req.full_url).query)["q"][0]
+        out = "ONE TWO\nTHREE" if "\n" in text else text.upper()  # the batch comes back one line short
+        return io.BytesIO(json.dumps([[[out]]]).encode())
+
+    real, real_sleep = urllib.request.urlopen, time.sleep
+    urllib.request.urlopen, time.sleep = fake_urlopen, lambda s: None
+    try:
+        tr = GoogleTranslator()
+        assert [b.text for b in tr.translate_blocks(_blocks("one", "two", "three"))] == ["ONE", "TWO", "THREE"]
+        assert tr.warnings == []
+    finally:
+        urllib.request.urlopen, time.sleep = real, real_sleep
+
+
 if __name__ == "__main__":
+    test_google_merged_lines_are_redone_one_by_one()
     test_gemini_falls_back_when_overloaded()
     test_sorted_batches_keep_original_order()
     test_count_mismatch_falls_back_per_line()

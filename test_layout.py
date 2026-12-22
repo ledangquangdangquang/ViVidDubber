@@ -97,7 +97,7 @@ def test_add_form_fields():
     # No `with TestClient`: lifespan would start the queue worker. The 400 comes before any job is created.
     for field, bad in (("layout_title", "0.5,1.5"), ("layout_credit", "x,y"), ("layout_sub", "0.1,0.2"),
                        ("layout_texts", "not json"), ("layout_texts", '[{"text": "", "x": 0, "y": 0}]')):
-        r = TestClient(app.app).post("/api/jobs", data={"video_url": "https://www.youtube.com/watch?v=x", field: bad})
+        r = TestClient(app.app, base_url="http://localhost").post("/api/jobs", data={"video_url": "https://www.youtube.com/watch?v=x", field: bad})
         assert r.status_code == 400, (field, r.status_code)
 
 if __name__ == "__main__":

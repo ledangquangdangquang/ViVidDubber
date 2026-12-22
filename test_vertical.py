@@ -46,7 +46,7 @@ def test_vertical_burn():
 
 def test_title_length_checked():
     # No `with TestClient`: lifespan would start the queue worker. The 400 comes before any job is created.
-    response = TestClient(app.app).post("/api/jobs", data={"video_url": "https://www.youtube.com/watch?v=x", "title_top": "x" * 41})
+    response = TestClient(app.app, base_url="http://localhost").post("/api/jobs", data={"video_url": "https://www.youtube.com/watch?v=x", "title_top": "x" * 41})
     assert response.status_code == 400 and "40" in response.json()["detail"], response.text
     assert app._vertical_args({"vertical": "false", "title_top": "a"}) == {}
     assert app._vertical_args({"vertical": "true", "title_top": "a"}) == {

@@ -267,4 +267,4 @@ yt-dlp cần một JavaScript runtime để giải thử thách của YouTube; t
 Tài khoản tải nhiều có thể bị YouTube gắn cờ, nên dùng tài khoản phụ.
 
 **File quá lớn?**
-Tối đa 2 GB mỗi file, tối đa 50 job; job đã xong tự xoá sau 6 giờ.
+Tối đa 2 GB mỗi file, không giới hạn số job. Job đã xong được giữ cho tới khi bạn xoá.

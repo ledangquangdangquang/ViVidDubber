@@ -274,7 +274,7 @@ Check the video language. A Japanese video run as "English" is first translated 
 The video (or the part you cut) has no speech, e.g. only music.
 
 **File too large?**
-2 GB per upload, no limit on the number of jobs. Finished jobs are deleted after 6 hours, but not while other jobs are still queued. The queue is saved to `jobs/jobs.json`, so restarting the server picks up where it left off.
+2 GB per upload, no limit on the number of jobs. Finished jobs stay until you delete them. The queue is saved to `jobs/jobs.json`, so restarting the server picks up where it left off.
 
 **Bilibili video only 360p, or its subtitles are ignored?**
 Bilibili links (`bilibili.com/video/BV…`, one job per part of a multi-part video) work like YouTube links, but without a login Bilibili serves at most 360p and no CC subtitles. Start the server with the cookies of a browser where you're signed in to Bilibili (close it first): `YTDLP_COOKIES_FROM_BROWSER=firefox uv run python app.py`. The uploader's CC subtitles then replace Whisper; Bilibili's AI subtitles (`ai-zh`) and danmaku are never used.

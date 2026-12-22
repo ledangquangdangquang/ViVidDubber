@@ -29,7 +29,7 @@ def test_zip_is_built_on_disk_and_leaves_nothing_behind():
             mock.patch.object(tempfile, "TemporaryFile", side_effect=real_temporary_file) as temp_file,
         ):
             # No `with TestClient`: lifespan would start the queue worker.
-            response = TestClient(app_module.app).get("/api/jobs/download-all")
+            response = TestClient(app_module.app, base_url="http://localhost").get("/api/jobs/download-all")
 
         assert temp_file.call_args.kwargs["dir"] == jobs_dir  # not /tmp, which can be RAM
         assert response.status_code == 200

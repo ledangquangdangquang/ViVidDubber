@@ -61,7 +61,7 @@ def test_failure_reported():
 
 def test_http():
     from fastapi.testclient import TestClient
-    client = TestClient(app.app)  # no `with`: lifespan would start the queue worker
+    client = TestClient(app.app, base_url="http://localhost")  # no `with`: lifespan would start the queue worker
     assert client.post("/api/shutdown", json={"armed": True}).json()["armed"]
     assert client.get("/api/queue").json()["shutdown"]["armed"]
     assert client.post("/api/shutdown", json={"armed": False}).json() == {"armed": False, "seconds_left": None, "error": None}

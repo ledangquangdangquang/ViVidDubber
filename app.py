@@ -4,6 +4,7 @@ import argparse
 import gc
 from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass, field
+import ipaddress
 from functools import lru_cache
 import json
 import os
@@ -16,10 +17,11 @@ import tempfile
 import threading
 import time
 import traceback
+import urllib.parse
 import uuid
 import zipfile
 
-from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
 
@@ -28,14 +30,13 @@ _JOBS_DIR = _DIR / "jobs"
 _JOBS_DIR.mkdir(parents=True, exist_ok=True)
 _STATS_FILE = _JOBS_DIR / "stats.json"
 _JOBS_FILE = _JOBS_DIR / "jobs.json"  # job list + queue, reloaded on startup
-_DONE_VIDEOS_FILE = _JOBS_DIR / "done_videos.txt"  # YouTube ids ever finished; outlives the 6 h job cleanup
+_DONE_VIDEOS_FILE = _JOBS_DIR / "done_videos.txt"  # YouTube ids ever finished; outlives deleted jobs
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")  # yt-dlp colours its errors
 
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024  # 2 GB
 _TIME_RE = re.compile(r"\d+(:\d{1,2}){0,2}(\.\d+)?")  # trim points: 90, 1:30, 1:02:03.5
-JOB_TTL_SECONDS = 3600 * 6  # 6 hours
 
-from pipeline.media import CREDIT_FONTS, CREDIT_POSITIONS, CREDIT_STYLES, TITLE_MAX_CHARS, burn_subtitles, download_video, extract_audio, mux_soft_subtitles, probe_media, remove_section, replace_audio, resolve_video_urls, trim_video, BILI_ID_RE, YT_ID_RE
+from pipeline.media import CREDIT_FONTS, CREDIT_POSITIONS, CREDIT_STYLES, TITLE_MAX_CHARS, burn_subtitles, download_video, extract_audio, has_audio, mux_soft_subtitles, probe_media, remove_section, replace_audio, resolve_video_urls, trim_video, BILI_ID_RE, YT_ID_RE
 from pipeline.separate import separate_background
 from pipeline.subtitle import SubtitleBlock, parse_srt, split_for_display, srt_time_to_seconds, write_srt
 from pipeline.transcribe import FasterWhisperTranscriber, regroup_cues
@@ -79,33 +80,50 @@ _WORKER_LOCK = threading.Lock()
 _SAVE_LOCK = threading.Lock()
 
 
+def _write_json(path: Path, data, indent: int | None = None) -> None:
+    tmp = path.with_suffix(".tmp")
+    with tmp.open("w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=indent)
+        f.flush()
+        os.fsync(f.fileno())  # a power cut must not leave an empty file behind the rename
+    os.replace(tmp, path)
+
+
 def _save_jobs() -> None:
     """Write every job to jobs.json so a server restart keeps the queue. Call outside JOBS_LOCK."""
     with _SAVE_LOCK:
         with JOBS_LOCK:
             data = [asdict(job) for job in JOBS.values()]
-        tmp = _JOBS_FILE.with_suffix(".tmp")
-        with tmp.open("w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False)
-            f.flush()
-            os.fsync(f.fileno())  # a power cut must not leave an empty jobs.json behind the rename
-        os.replace(tmp, _JOBS_FILE)
+        _write_json(_JOBS_FILE, data)
 
 
 def _load_jobs() -> None:
     """Restore jobs.json: an interrupted or queued job goes back in the queue and resumes from its last finished step."""
-    try:
-        saved = [JobState(**d) for d in json.loads(_JOBS_FILE.read_text(encoding="utf-8"))]
-    except (OSError, ValueError, TypeError):
+    if not _JOBS_FILE.exists():
         return
+    saved, damaged = [], False
+    try:
+        rows = json.loads(_JOBS_FILE.read_text(encoding="utf-8"))
+    except ValueError:
+        rows, damaged = [], True
+    for row in rows:
+        try:  # one odd row must not lose the others; a field from another version is ignored
+            saved.append(JobState(**{k: v for k, v in row.items() if k in JobState.__dataclass_fields__}))
+        except (AttributeError, TypeError):
+            damaged = True
+    if damaged:  # the next save overwrites jobs.json: keep the original
+        backup = _JOBS_FILE.with_name(f"jobs.damaged-{int(time.time())}.json")
+        shutil.copy2(_JOBS_FILE, backup)
+        _log("--------", f"✗ jobs.json is damaged: {len(saved)} job(s) restored, original kept as {backup.name}")
     saved.sort(key=lambda j: (j.status != "running", j.created_at))  # the job that was running goes first
     for job in saved:
         job_dir = Path(job.files.get("input", "")).parent
         if not job_dir.is_dir():
             continue
-        if job.cancel_requested:
+        if job.cancel_requested and job.status != "done":
             shutil.rmtree(job_dir, ignore_errors=True)
             continue
+        job.cancel_requested = False  # saved on a finished job by older versions: its video stays
         if job.status == "running" and job.current_output:
             Path(job.current_output).unlink(missing_ok=True)  # half-written: a resume would take it as done
         if job.status in {"queued", "running"}:
@@ -114,8 +132,6 @@ def _load_jobs() -> None:
         job.pause_requested = False
         job.step_timings.pop("Waiting", None)  # logged as a step before the fix above
         JOBS[job.id] = job
-        if job.status == "done":
-            _mark_video_done(job.options.get("video_url", ""))  # jobs finished before done_videos.txt existed
         if job.status == "queued":
             QUEUE_PENDING.append(job.id)
 
@@ -131,7 +147,6 @@ def _queue_worker() -> None:
         try:
             _run_job(job_id)
         except Exception:
-            import traceback
             traceback.print_exc()
         finally:
             with QUEUE_LOCK:
@@ -212,7 +227,23 @@ async def _lifespan(_app):
     yield
 
 
-app = FastAPI(title="Vietnamese Video Dubber", lifespan=_lifespan)
+async def _local_only(request: Request) -> None:
+    """No login here, so a web page open in the same browser must not reach the API (it could delete every job).
+    Its requests carry a foreign Origin; with DNS rebinding both headers name its own domain, so Host must be
+    localhost or an IP address (an IP still works with --host 0.0.0.0)."""
+    host, origin = request.headers.get("host", ""), request.headers.get("origin")
+    try:
+        name = urllib.parse.urlsplit(f"//{host}").hostname or ""
+        if name != "localhost":
+            ipaddress.ip_address(name)
+        allowed = origin is None or urllib.parse.urlsplit(origin).netloc == host
+    except ValueError:
+        allowed = False
+    if not allowed:
+        raise HTTPException(status_code=403, detail="Request from another site refused.")
+
+
+app = FastAPI(title="Vietnamese Video Dubber", lifespan=_lifespan, dependencies=[Depends(_local_only)])
 
 
 def _enqueue_job(job_id: str, front: bool = False) -> None:
@@ -231,20 +262,6 @@ def _queue_position(job_id: str) -> int | None:
         if job_id in QUEUE_PENDING:
             return QUEUE_PENDING.index(job_id) + 1
     return None
-
-
-def _cleanup_jobs() -> None:
-    with QUEUE_LOCK:
-        if QUEUE_PENDING or QUEUE_RUNNING:
-            return  # a long batch must not lose its early outputs before the user downloads them
-    now = time.time()
-    with JOBS_LOCK:
-        expired = [
-            jid for jid, j in JOBS.items()
-            if j.status in {"done", "error"} and (now - j.updated_at) > JOB_TTL_SECONDS
-        ]
-    for jid in expired:
-        _delete_job(jid)
 
 
 def _delete_job(job_id: str) -> bool:
@@ -294,6 +311,7 @@ def _set_step(job_id: str, step: str, progress: int) -> None:
             _log(job_id, f"▶ {step} [{progress}%]")
         job.step = step
         job.progress = progress
+        job.current_output = ""  # the last step's output is complete
         job._current_step_start = now
         job.updated_at = now
     _save_jobs()
@@ -303,6 +321,8 @@ def _add_file(job_id: str, kind: str, path: Path) -> None:
     with JOBS_LOCK:
         job = JOBS[job_id]
         job.files = {**job.files, kind: str(path)}
+        if job.current_output == str(path):
+            job.current_output = ""  # complete: a later error must not delete it
         job.updated_at = time.time()
     _save_jobs()
 
@@ -331,6 +351,21 @@ def _begin_step(job_id: str, step: str, progress: int, done_path: Path | None = 
         JOBS[job_id].current_output = str(done_path or "")
     _save_jobs()
     return None
+
+
+def _mark_done(job_id: str) -> bool:
+    """Finish a job; False when it was cancelled during its last step (then it is deleted, as the user asked)."""
+    with JOBS_LOCK:
+        job = JOBS[job_id]
+        cancelled = job.cancel_requested
+        if not cancelled:
+            job.status, job.pause_requested, job.updated_at = "done", False, time.time()
+    if cancelled:
+        _log(job_id, "✗ cancelled during the last step")
+        _delete_job(job_id)
+        return False
+    _save_jobs()
+    return True
 
 
 def _job_payload(job: JobState) -> dict:
@@ -371,10 +406,10 @@ def _save_music(upload: UploadFile, dest_dir: Path) -> Path:
         raise HTTPException(status_code=413, detail="File nhạc nền quá lớn (tối đa 100 MB).")
     path.write_bytes(data)
     try:
-        has_audio = any(s.get("codec_type") == "audio" for s in probe_media(path).get("streams", []))
+        ok = has_audio(path)
     except Exception:
-        has_audio = False
-    if not has_audio:
+        ok = False
+    if not ok:
         path.unlink(missing_ok=True)
         raise HTTPException(status_code=400, detail="File nhạc nền không đọc được (cần mp3, wav, m4a…).")
     return path
@@ -494,6 +529,16 @@ def list_clone_voices():
     return {"voices": sorted(_load_cloned_voices().keys())}
 
 
+def _drop_voice_file(filename: str) -> None:
+    """Delete a saved voice's clip unless a job still reads it (re-voicing an edited line needs it)."""
+    # shortcut: a kept clip (< 1 MB) is never cleaned up later, sweep voices/ at startup if they pile up
+    path = _VOICES_DIR / filename
+    with JOBS_LOCK:
+        used = any(j.options.get("tts_ref_audio") == str(path) for j in JOBS.values())
+    if not used:
+        path.unlink(missing_ok=True)
+
+
 @app.post("/api/clone-voices")
 def save_clone_voice(name: str = Form(...), file: UploadFile = File(...)):
     name = name.strip()
@@ -505,7 +550,7 @@ def save_clone_voice(name: str = Form(...), file: UploadFile = File(...)):
     index[name] = wav_path.name
     _save_cloned_voices_index(index)
     if old_filename and old_filename != wav_path.name:
-        (_VOICES_DIR / old_filename).unlink(missing_ok=True)
+        _drop_voice_file(old_filename)
     return {"voices": sorted(index.keys())}
 
 
@@ -516,7 +561,7 @@ def delete_clone_voice(name: str):
     if filename is None:
         raise HTTPException(status_code=404, detail="Không tìm thấy giọng.")
     _save_cloned_voices_index(index)
-    (_VOICES_DIR / filename).unlink(missing_ok=True)
+    _drop_voice_file(filename)
     return {"voices": sorted(index.keys())}
 
 
@@ -557,7 +602,7 @@ def preview_voice(
 
 
 @app.post("/api/resolve")
-async def resolve_url(video_url: str = Form("")):
+def resolve_url(video_url: str = Form("")):
     urls = video_url.split()  # one or more links, whitespace/newline separated
     if not urls:
         raise HTTPException(status_code=400, detail="No URL provided.")
@@ -607,7 +652,7 @@ def _video_statuses() -> dict[str, str]:
 
 
 @app.post("/api/jobs")
-async def create_job(
+def create_job(
     file: UploadFile = File(None),
     video_url: str = Form(""),
     target_lang: str = Form("vi"),
@@ -689,44 +734,14 @@ async def create_job(
     if max(len(title_top), len(title_bottom)) > TITLE_MAX_CHARS:  # drawtext can't wrap: longer won't fit the band
         raise HTTPException(status_code=400, detail=f"Tiêu đề dài quá {TITLE_MAX_CHARS} ký tự.")
 
-    _cleanup_jobs()
-
-    job_id = uuid.uuid4().hex[:12]
-    job_dir = _JOBS_DIR / job_id
-    job_dir.mkdir(parents=True, exist_ok=True)
-
-    video_url = video_url.strip()
-    source_title = None
-    if video_url:
-        input_path = job_dir / "input.mp4"
-    else:
-        if file is None:
-            raise HTTPException(status_code=400, detail="Provide a video file or a YouTube URL.")
-        content_length = file.size
-        if content_length and content_length > MAX_UPLOAD_BYTES:
-            raise HTTPException(status_code=413, detail="File too large.")
-        input_path = job_dir / f"input{_safe_suffix(file.filename or '')}"
-        uploaded = 0
-        with input_path.open("wb") as out:
-            while True:
-                chunk = file.file.read(1024 * 1024)
-                if not chunk:
-                    break
-                uploaded += len(chunk)
-                if uploaded > MAX_UPLOAD_BYTES:
-                    input_path.unlink(missing_ok=True)
-                    shutil.rmtree(job_dir, ignore_errors=True)
-                    raise HTTPException(status_code=413, detail="File too large.")
-                out.write(chunk)
-        source_title = Path(file.filename or "input").stem
-
-    has_srt = False
+    srt_blocks = None
     if job_mode == "transform":
         dub = "false"
         translate = "false"
         export_mode = "burn"
-        if flip != "true" and show_source != "true" and cover_bottom <= 0 and vertical != "true" and title_bar != "true" and not trim_start and not trim_end:
-            raise HTTPException(status_code=400, detail="Transform không có gì để làm: bật flip, cre, làm mờ, video dọc hoặc cắt đoạn.")
+        if (flip != "true" and show_source != "true" and cover_bottom <= 0 and vertical != "true" and title_bar != "true"
+                and not trim_start and not trim_end and not layout_texts):
+            raise HTTPException(status_code=400, detail="Transform không có gì để làm: bật flip, cre, làm mờ, video dọc, thêm chữ hoặc cắt đoạn.")
     elif job_mode == "srt":
         translate = "false"
         if srt_file is None or not srt_file.filename:
@@ -734,34 +749,46 @@ async def create_job(
         srt_bytes = srt_file.file.read()
         if not srt_bytes.strip():
             raise HTTPException(status_code=400, detail="File phụ đề .srt rỗng.")
-        try:
-            parsed_srt = parse_srt(srt_bytes.decode("utf-8-sig", errors="replace"))
-        except Exception as exc:
-            raise HTTPException(status_code=400, detail=f"Lỗi đọc file .srt: {exc}")
-        if not parsed_srt:
+        srt_blocks = parse_srt(srt_bytes.decode("utf-8-sig", errors="replace"))
+        if not srt_blocks:
             raise HTTPException(status_code=400, detail="Không tìm thấy block phụ đề nào trong file .srt.")
-        vi_srt_path = job_dir / "vi.srt"
-        vi_srt_path.write_text(write_srt(parsed_srt), encoding="utf-8")
-        has_srt = True
+    has_srt = srt_blocks is not None
 
     ref_audio_path = ""
-    if clone_ref_audio is not None and clone_ref_audio.filename:
-        ref_audio_path = str(_save_clone_ref(clone_ref_audio, job_dir))
-        tts_provider = "vieneu"  # cloning is a VieNeu-only feature
-    elif clone_voice_name.strip():
-        saved = _resolve_clone_ref_path(clone_voice_name.strip())
-        if saved is None:
+    clone_upload = clone_ref_audio is not None and bool(clone_ref_audio.filename)
+    if clone_voice_name.strip() and not clone_upload:
+        ref_audio_path = _resolve_clone_ref_path(clone_voice_name.strip()) or ""
+        if not ref_audio_path:
             raise HTTPException(status_code=404, detail="Không tìm thấy giọng đã lưu.")
-        ref_audio_path = saved
-        tts_provider = "vieneu"
+    if clone_upload or ref_audio_path:
+        tts_provider = "vieneu"  # cloning is a VieNeu-only feature
 
+    video_url = video_url.strip()
+    if not video_url and file.size and file.size > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="File too large.")
+
+    job_id = uuid.uuid4().hex[:12]
+    job_dir = _JOBS_DIR / job_id
+    job_dir.mkdir(parents=True, exist_ok=True)
+    source_title = None
     music_path = ""
-    if dub == "true" and music_file is not None and music_file.filename:
-        try:
+    try:
+        if video_url:
+            input_path = job_dir / "input.mp4"
+        else:
+            input_path = job_dir / f"input{_safe_suffix(file.filename or '')}"
+            with input_path.open("wb") as out:
+                shutil.copyfileobj(file.file, out, 1024 * 1024)
+            source_title = Path(file.filename or "input").stem
+        if has_srt:
+            (job_dir / "vi.srt").write_text(write_srt(srt_blocks), encoding="utf-8")
+        if clone_upload:
+            ref_audio_path = str(_save_clone_ref(clone_ref_audio, job_dir))
+        if dub == "true" and music_file is not None and music_file.filename:
             music_path = str(_save_music(music_file, job_dir))
-        except HTTPException:
-            shutil.rmtree(job_dir, ignore_errors=True)
-            raise
+    except Exception:  # bad clip, disk full: no job will ever own this folder
+        shutil.rmtree(job_dir, ignore_errors=True)
+        raise
 
     init_files = {"input": str(input_path)}
     if has_srt:
@@ -789,7 +816,7 @@ async def create_job(
             "tts_device": tts_device,
             "tts_ref_audio": ref_audio_path,
             # shown in the UI's job details; empty for a one-off uploaded sample
-            "clone_voice_name": clone_voice_name.strip() if ref_audio_path and not (clone_ref_audio and clone_ref_audio.filename) else "",
+            "clone_voice_name": "" if clone_upload else clone_voice_name.strip(),
             "background_volume": str(background_volume),
             "voice_volume": str(voice_volume),
             "separate_vocals": "true" if separate_vocals == "true" else "false",
@@ -1049,13 +1076,15 @@ def resume_job(job_id: str):
 
 @app.post("/api/jobs/{job_id}/cancel")
 def cancel_job(job_id: str):
-    status = _job_status(job_id)
-    if status is None:
-        raise HTTPException(status_code=404, detail="Job not found")
-    if status == "running":
-        with JOBS_LOCK:
-            JOBS[job_id].cancel_requested = True
-            JOBS[job_id].updated_at = time.time()
+    with JOBS_LOCK:  # check and flag together: the job may finish in between
+        job = JOBS.get(job_id)
+        if not job:
+            raise HTTPException(status_code=404, detail="Job not found")
+        running = job.status == "running"
+        if running:
+            job.cancel_requested = True
+            job.updated_at = time.time()
+    if running:
         _save_jobs()
         return {"ok": True, "status": "cancelling"}
     with QUEUE_LOCK:
@@ -1425,21 +1454,28 @@ def export_file(job_id: str, kind: str):
 
 def _export_output(job: JobState, kind: str, path: Path) -> tuple[Path, bool]:
     """Copy one output to ~/Downloads/ViVidDubber-<today>/. Returns (dest, copied). The same file name at the
-    same size in any earlier ViVidDubber-<date> folder counts as exported, so a re-click only copies new videos."""
+    same size in any earlier ViVidDubber-<date> folder counts as exported, so a re-click only copies new videos.
+    A re-rendered video replaces its own copy of today; another video with the same title gets the job id in its name."""
     downloads = Path.home() / "Downloads"
-    name, size = _download_name(job, kind, path), path.stat().st_size
+    name, size = Path(_download_name(job, kind, path)), path.stat().st_size
+    own_name = f"{name.stem}_{job.id[:8]}{name.suffix}"
     for day_dir in sorted(downloads.glob("ViVidDubber-*")):
-        if (day_dir / name).is_file() and (day_dir / name).stat().st_size == size:
-            return day_dir / name, False
+        for candidate in (day_dir / name, day_dir / own_name):
+            if candidate.is_file() and candidate.stat().st_size == size:
+                return candidate, False
     dest = downloads / f"ViVidDubber-{time.strftime('%Y-%m-%d')}" / name
     dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.unlink(missing_ok=True)  # a re-rendered video (different size) replaces today's copy
+    if dest.exists() and job.options.get(f"exported_{kind}") != str(dest):
+        dest = dest.with_name(own_name)
+    dest.unlink(missing_ok=True)
     try:
         # Same disk: a hard link is instant and takes no extra space (copying a 9 GB livestream took minutes).
         # Safe because outputs are never rewritten in place: a re-render deletes them, a cut renames over them.
         os.link(path, dest)
     except OSError:  # another disk (EXDEV) or a filesystem without hard links
         shutil.copy2(path, dest)
+    with JOBS_LOCK:
+        job.options[f"exported_{kind}"] = str(dest)
     return dest, True
 
 
@@ -1501,7 +1537,9 @@ def _title_bar_args(job_id: str, opts: dict) -> dict:
         except Exception as exc:  # the bar then shows the original title; the burn itself must not fail over it
             _log(job_id, f"title bar: translation failed, keeping the original title ({exc})")
         opts["title_vi"] = title
-        _set_job(job_id, options=dict(opts))
+        with JOBS_LOCK:  # only this key: `opts` is a copy from the job's start, without the *_device_used set since
+            JOBS[job_id].options["title_vi"] = title
+        _save_jobs()
     return {"title_bar": opts["title_vi"]}
 
 
@@ -1526,6 +1564,7 @@ def _run_job(job_id: str) -> None:
         with JOBS_LOCK:
             JOBS[job_id].status = "running"
             JOBS[job_id].pause_requested = False
+            JOBS[job_id].current_output = ""  # left by an earlier run; may be a finished, hand-edited vi.srt
 
         if opts.get("cut_pending") == "true":  # POST /cut on a finished job: only its outputs change
             state = _begin_step(job_id, "Trimming outputs", 50)
@@ -1542,7 +1581,7 @@ def _run_job(job_id: str) -> None:
             with JOBS_LOCK:
                 JOBS[job_id].options.pop("cut_pending", None)
             _set_step(job_id, "Done", 100)
-            _set_job(job_id, status="done")
+            _mark_done(job_id)
             return
 
         video_url = opts.get("video_url", "")
@@ -1595,15 +1634,16 @@ def _run_job(job_id: str) -> None:
             elif state in ("pause", "cancel"):
                 return _finish_control(job_id, state)
             _set_step(job_id, "Done", 100)
-            _set_job(job_id, status="done")
-            _mark_video_done(opts.get("video_url", ""))
+            if _mark_done(job_id):
+                _mark_video_done(opts.get("video_url", ""))
             return
 
         dub = opts.get("dub", "false") == "true"
         background_wav = job_dir / "background.wav"
         vocals_wav = job_dir / "vocals.wav"  # Demucs's vocals stem: Whisper's input when it exists
         has_srt = opts.get("job_mode") == "srt" or opts.get("has_srt") == "true"
-        if dub and opts.get("separate_vocals") == "true" and float(opts.get("background_volume", "0.15")) > 0:
+        if (dub and opts.get("separate_vocals") == "true" and float(opts.get("background_volume", "0.15")) > 0
+                and has_audio(input_path)):
             # Before Whisper / translation / VieNeu preload: the GPU is as empty as it gets in a job.
             state = _begin_step(job_id, "Separating vocals (Demucs)", 14, background_wav)
             if state is None:
@@ -1802,7 +1842,8 @@ def _run_job(job_id: str) -> None:
         _set_step(job_id, "Done", 100)
         if dub and opts.get("redub") != "true":  # a re-render after a subtitle edit is mostly cache hits
             _log_dub_stats(job_id, input_path, {**preload_phases, **DUB_PHASES})
-        _set_job(job_id, status="done")
+        if not _mark_done(job_id):
+            return
         with JOBS_LOCK:
             job = JOBS[job_id]
             total, files, warnings = sum(job.step_timings.values()), dict(job.files), len(job.translation_warnings)
@@ -1814,7 +1855,9 @@ def _run_job(job_id: str) -> None:
     except Exception as exc:
         error = _ANSI_RE.sub("", str(exc))
         with JOBS_LOCK:
-            failed_step = JOBS[job_id].step
+            failed_step, partial = JOBS[job_id].step, JOBS[job_id].current_output
+        if partial:
+            Path(partial).unlink(missing_ok=True)  # half-written: a retry would take it as done
         _set_job(job_id, status="error", step="Failed", error=error)
         _log(job_id, f"✗ failed at {failed_step}: {error}")
         traceback.print_exc()
@@ -1917,13 +1960,17 @@ def _log_dub_stats(job_id: str, input_path: Path, dub_phases: dict | None = None
         }
         rows = _read_stats_file(_STATS_FILE)
         rows.append(row)
-        _STATS_FILE.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
+        _write_json(_STATS_FILE, rows, indent=2)
 
 
 def _read_stats_file(path: Path) -> list[dict]:
     if not path.is_file():
         return []
-    return json.loads(path.read_text(encoding="utf-8"))
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:  # cut off by a power loss: start over, keep the old file; the finished video matters more
+        path.replace(path.with_suffix(".damaged.json"))
+        return []
 
 
 def main():

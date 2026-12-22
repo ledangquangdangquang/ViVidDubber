@@ -163,9 +163,7 @@ class GoogleTranslator:
                 with urllib.request.urlopen(req, timeout=15) as resp:
                     data = json.loads(resp.read().decode("utf-8"))
                 full_trans = "".join(item[0] for item in data[0] if item and item[0])
-                parsed = self._split_lines(full_trans, len(texts))
-                if parsed is not None:
-                    return parsed
+                return self._split_lines(full_trans, len(texts)) or []  # merged lines: the caller redoes them one by one
             except Exception:
                 pass
             time.sleep(2 * (attempt + 1))
@@ -173,17 +171,13 @@ class GoogleTranslator:
 
     @staticmethod
     def _split_lines(full_translated: str, expected: int) -> list[str] | None:
+        if expected == 1:
+            return [" ".join(full_translated.split())]
         raw = full_translated.split("\n")
         for candidate in (raw, [x for x in raw if x.strip()]):
             if len(candidate) == expected:
                 return [x.strip() for x in candidate]
-        candidate = [x.strip() for x in raw if x.strip()]
-        if len(candidate) > expected:
-            return candidate[:expected]
-        if len(candidate) < expected:
-            candidate += [""] * (expected - len(candidate))
-            return candidate
-        return None
+        return None  # which line is missing is unknown: padding the end shifted every later cue
 
 
 class GeminiTranslator(_BatchTranslator):

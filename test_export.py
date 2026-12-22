@@ -50,7 +50,7 @@ def test_export_done():
         assert (today / "A_vi_burned.mp4").stat().st_ino == (root / "burned" / "output_vi_burned.mp4").stat().st_ino  # linked, not copied
 
         # Through the router too: GET /api/jobs/{job_id} once caught this path and answered "Job not found".
-        response = TestClient(app.app).get("/api/jobs/export-done")
+        response = TestClient(app.app, base_url="http://localhost").get("/api/jobs/export-done")
         assert response.status_code == 200 and response.json()["done"] == 2, response.text
 
         result = _export()  # second click: nothing new to copy
@@ -58,6 +58,28 @@ def test_export_done():
         app.JOBS.clear()
 
 
+def test_same_title_keeps_both_videos():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        os.environ["HOME"] = str(root)
+        jobs, paths = [], []
+        for jid, data in (("job1", b"one"), ("job2", b"other")):
+            path = root / f"{jid}.mp4"
+            path.write_bytes(data)
+            paths.append(path)
+            jobs.append(app.JobState(id=jid, options={"original_stem": "video"}))
+        for _ in range(2):  # the second click copies nothing and changes nothing
+            for job, path in zip(jobs, paths):
+                app._export_output(job, "output_burned_video", path)
+            assert {p.name: p.read_bytes() for p in (root / "Downloads").rglob("*.mp4")} == {
+                "video_vi_burned.mp4": b"one", "video_vi_burned_job2.mp4": b"other"}
+        paths[0].unlink()  # as a re-render does (the export is a hard link)
+        paths[0].write_bytes(b"one again")
+        app._export_output(jobs[0], "output_burned_video", paths[0])  # replaces its own copy only
+        assert {p.read_bytes() for p in (root / "Downloads").rglob("*.mp4")} == {b"one again", b"other"}
+
+
 if __name__ == "__main__":
     test_export_done()
+    test_same_title_keeps_both_videos()
     print("ok")

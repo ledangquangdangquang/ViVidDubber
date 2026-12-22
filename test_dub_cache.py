@@ -45,6 +45,7 @@ def _video(path: Path) -> None:
 def _dub(work: Path, blocks, provider: str) -> set[str]:
     tts.create_vietnamese_dub(work / "in.mp4", blocks, work, work / "out.mp4", tts_provider=provider, tts_device="cuda")
     assert (work / "out.mp4").stat().st_size > 0
+    assert not (work / "dub_clips").exists() and not (work / "dub_vi.wav").exists()  # rebuilt from tts_cache
     return {p.name for p in (work / "tts_cache").iterdir()}
 
 
