@@ -125,6 +125,7 @@ kbd { display: inline-grid; place-items: center; min-width: 1.6em; padding: 0 0.
   background: transparent;
   color: var(--color-muted);
   font-size: var(--text-sm);
+  white-space: nowrap;
   cursor: pointer;
   transition: color var(--dur-short) var(--ease-out), background-color var(--dur-short) var(--ease-out);
 }
@@ -137,6 +138,7 @@ kbd { display: inline-grid; place-items: center; min-width: 1.6em; padding: 0 0.
 /* ---- main: filters | queue | preview ---- */
 .main {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-lg);
   align-items: start;
   padding: var(--space-lg) var(--page-gutter);
@@ -208,10 +210,11 @@ kbd { display: inline-grid; place-items: center; min-width: 1.6em; padding: 0 0.
 :is(.filters [data-filter="error"], .status-chip[data-state="error"])::before { content: "×"; color: var(--state); -webkit-text-fill-color: var(--color-paper); }
 
 /* ---- queue: one panel, rows split by hairlines ---- */
-.queue-list { display: grid; overflow: hidden; border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-container); background: var(--color-paper-2); }
+.queue-list { display: grid; grid-template-columns: minmax(0, 1fr); overflow: hidden; border: var(--rule-hair) solid var(--color-rule); border-radius: var(--radius-container); background: var(--color-paper-2); }
 .queue-list:empty { display: none; }
 .queue-item {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2xs);
   padding: var(--space-sm) var(--space-md);
   cursor: pointer;
@@ -221,13 +224,15 @@ kbd { display: inline-grid; place-items: center; min-width: 1.6em; padding: 0 0.
 @media (hover: hover) { .queue-item:hover { background: color-mix(in srgb, var(--color-paper-3) 60%, transparent); } }
 .queue-item[data-selected="true"] { background: var(--color-paper-3); }
 .queue-item:focus-visible { outline-offset: -2px; }
-.queue-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-md); align-items: center; }
-.queue-title { min-width: 0; }
+/* the title keeps at least 18rem; status + controls drop under it when they don't fit beside it */
+.queue-head { display: flex; flex-wrap: wrap; gap: 0 var(--space-md); align-items: center; }
+.queue-title { flex: 1 1 18rem; min-width: 0; }
 .q-name { display: block; font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .q-meta { display: block; color: var(--color-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 .q-meta:empty { display: none; }
-.queue-actions { display: flex; align-items: center; gap: 2px; }
+.queue-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
 .queue-actions .status-chip { margin-inline-end: var(--space-xs); }
+.queue-actions .ctl-btn { padding-inline: 0.375rem; }  /* all actions of a done job fit one line at 1440px */
 .status-chip { display: inline-flex; align-items: center; gap: 0.5ch; color: var(--color-ink-2); font-size: var(--text-sm); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* progress: JS sets --pct on the track */
@@ -366,10 +371,17 @@ kbd { display: inline-grid; place-items: center; min-width: 1.6em; padding: 0 0.
 .sheet-foot { display: grid; gap: var(--space-xs); padding: var(--space-md) var(--space-lg); border-block-start: var(--rule-hair) solid var(--color-rule); }
 .sheet-foot .btn { width: 100%; height: 3rem; }
 
-.group { display: grid; gap: var(--space-md); padding-block: var(--space-lg); }
+.group { display: grid; gap: var(--space-sm); padding-block: var(--space-md); }
 .group + .group { border-block-start: var(--rule-hair) solid var(--color-rule); }
 .group-title { margin: 0; color: var(--color-ink); font-size: var(--text-sm); font-weight: 600; }
 .row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-md); }
+.row.one-two { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+.row.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.row.foot { align-items: end; }
+.pair > details[open] { grid-column: 1 / -1; }
+:is(.one-two, .three) select { padding-inline: 0.5rem; text-overflow: ellipsis; }
+.row > .field-help { grid-column: 1 / -1; margin-block-start: -0.625rem; }
+.pair { row-gap: var(--space-xs); align-items: start; }
 .field { display: grid; gap: 0.375rem; min-width: 0; }
 .field > label { color: var(--color-ink-2); font-size: var(--text-sm); }
 .field-help { color: var(--color-muted); font-size: var(--text-xs); }
@@ -405,6 +417,8 @@ input[type="file"]::file-selector-button { margin-inline-end: 1ch; padding: 0.25
 @media (hover: hover) { .tabs label:hover { color: var(--color-ink); } }
 .tabs input { position: absolute; opacity: 0; pointer-events: none; }
 .tabs label:has(input:checked) { background: var(--color-paper-3); color: var(--color-ink); font-weight: 500; box-shadow: var(--shadow-low); }
+/* job + source: two adjacent rows, title beside its switch */
+.tab-rows { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-xs) var(--space-md); align-items: center; }
 .tabs label:has(input:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: 1px; }
 
 #fileSource { position: relative; }
@@ -412,7 +426,7 @@ input[type="file"]::file-selector-button { margin-inline-end: 1ch; padding: 0.25
 .file-drop {
   display: grid;
   gap: var(--space-2xs);
-  padding: var(--space-lg);
+  padding: var(--space-sm) var(--space-md);
   border: var(--rule-hair) dashed var(--color-rule-2);
   border-radius: var(--radius-container);
   background: var(--color-paper-2);
@@ -439,6 +453,7 @@ input[type="file"]::file-selector-button { margin-inline-end: 1ch; padding: 0.25
 /* checkboxes: a drawn box, ✓ when checked */
 .check { position: relative; display: flex; align-items: center; gap: 0.625rem; min-height: var(--control-h-sm); cursor: pointer; }
 .check input { position: absolute; opacity: 0; pointer-events: none; }
+.check .box { display: grid; }
 .check .box::before {
   content: "";
   display: inline-grid;
@@ -477,12 +492,22 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
 }
 @media (max-width: 61.99rem) {
   /* filters become a scrollable row above the queue */
-  .filters { display: flex; overflow-x: auto; }
+  .filters { display: flex; overflow-x: auto; scrollbar-width: none; }
   .filters button { flex: none; }
 }
+@media (max-width: 44rem) {
+  /* title bar in two rows: brand + add video, then language and theme */
+  .bar { flex-wrap: wrap; justify-content: flex-start; gap: var(--space-2xs); height: auto; padding-block: var(--space-2xs); }
+  .bar::before { content: ""; order: 1; flex-basis: 100%; }
+  .bar-actions { display: contents; }
+  .bar-actions > :not(.btn-primary) { order: 2; }
+  .brand { flex: 1; }
+}
 @media (max-width: 30rem) {
-  .bar .btn kbd, .brand-tag { display: none; }
-  .queue-head { grid-template-columns: minmax(0, 1fr); gap: 0; }  /* status + controls drop under the title */
+  .tab-rows, .row:is(.one-two, .three, .pair, .foot) { grid-template-columns: minmax(0, 1fr); }
+  .tab-rows .group-title { display: none; }  /* the radiogroups carry the same aria-label */
+  .tab-rows .tabs label { padding-inline: 0.375rem; }
+  .bar .btn-primary kbd, .brand-tag { display: none; }
   .statusline .config-note { display: none; }
 }
 @media (max-width: 22rem) {
@@ -601,6 +626,7 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
     <div class="sheet-body">
       <section class="group">
         <h3 class="group-title" data-i18n="g_preset">preset</h3>
+        <div class="row pair">
         <div class="inline">
           <select id="presetSelect" data-i18n-attr="aria-label:g_preset">
             <option value="" data-i18n="none_opt">— none —</option>
@@ -611,25 +637,25 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
           <input class="text-input" id="presetName" type="text" maxlength="40" data-i18n-attr="placeholder:preset_name_ph;aria-label:preset_name_aria">
           <button type="button" id="savePresetBtn" class="btn" data-i18n="save">save</button>
         </div>
-        <span class="field-help" data-i18n="preset_help">Saves the options below (not the video, cut times or source name). Picking a preset fills them in; it is picked again on the next visit.</span>
+        </div>
+        <span class="field-help" data-i18n="preset_help">Saves every option below except the video, cut times and source name.</span>
       </section>
 
       <section class="group">
+        <div class="tab-rows">
         <h3 class="group-title" data-i18n="g_mode">job</h3>
         <div class="tabs" role="radiogroup" data-i18n-attr="aria-label:g_mode">
           <label><input type="radio" name="job_mode" value="full" checked><span data-i18n="mode_full" data-i18n-attr="title:tip_mode_full">full dub</span></label>
           <label><input type="radio" name="job_mode" value="srt"><span data-i18n="mode_srt" data-i18n-attr="title:tip_mode_srt">from .srt</span></label>
           <label><input type="radio" name="job_mode" value="transform"><span data-i18n="mode_transform" data-i18n-attr="title:tip_mode_transform">flip / credit only</span></label>
         </div>
-        <span class="field-help" id="jobModeHelp" data-i18n="full_help">Full pipeline: transcribe speech, translate to Vietnamese, dub voice-over, and burn subtitles.</span>
-      </section>
-
-      <section class="group">
         <h3 class="group-title" data-i18n="g_source">source</h3>
         <div class="tabs" role="radiogroup" data-i18n-attr="aria-label:source_aria">
           <label><input type="radio" name="source" value="file" checked>file</label>
           <label><input type="radio" name="source" value="url">youtube · bilibili</label>
         </div>
+        </div>
+        <span class="field-help" id="jobModeHelp" data-i18n="full_help">Full pipeline: transcribe speech, translate to Vietnamese, dub voice-over, and burn subtitles.</span>
         <div id="fileSource">
           <input class="file-input" id="videoFile" name="file" type="file" accept="video/*,.mkv,.mov,.mp4,.webm,.avi,.m4v" multiple aria-required="true">
           <label class="file-drop" id="fileDrop" for="videoFile" tabindex="0">
@@ -653,6 +679,8 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
             <span class="field-help" id="pickCount" aria-live="polite"></span>
           </div>
           <div id="videoList" class="video-list" hidden></div>
+          <div class="row foot">
+            <div class="field">
           <label for="videoHeight" data-i18n="video_height" data-i18n-attr="title:tip_video_height">resolution</label>
           <select id="videoHeight" name="video_height">
             <option value="1080" selected>1080p</option>
@@ -660,7 +688,9 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
             <option value="480">480p</option>
             <option value="360">360p</option>
           </select>
+            </div>
           <label class="check"><input name="skip_sponsors" value="true" type="checkbox"><span class="box" aria-hidden="true"></span><span data-i18n="skip_sponsors" data-i18n-attr="title:tip_sponsors">cut out sponsor segments</span></label>
+          </div>
         </div>
         <div class="row">
           <div class="field">
@@ -684,7 +714,7 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
 
       <section class="group" id="recogGroup">
         <h3 class="group-title" data-i18n="g_recog">recognition &amp; translation</h3>
-        <div class="row">
+        <div class="row three">
           <div class="field">
             <label for="sourceLang" data-i18n="video_lang">video language</label>
             <select id="sourceLang" name="source_lang">
@@ -703,25 +733,28 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
               <option value="large-v3-turbo" selected>large-v3-turbo</option>
             </select>
           </div>
-        </div>
         <div class="field">
           <label for="translationProvider" data-i18n="translate_with">translate with</label>
           <select id="translationProvider" name="translation_provider">
-            <option value="google">Google Translate (online)</option>
-            <option value="gemini">Gemini API (online, API key)</option>
-            <option value="huggingface" selected>Hy-MT2-1.8B (offline)</option>
-            <option value="envit5" data-i18n="prov_envit5">EnViT5 (offline, English only)</option>
+            <option value="google">Google Translate</option>
+            <option value="gemini">Gemini API</option>
+            <option value="huggingface" selected>Hy-MT2-1.8B</option>
+            <option value="envit5">EnViT5 (EN)</option>
           </select>
+        </div>
           <span class="field-help" id="translationProviderHelp"></span>
         </div>
+        <div class="row one-two">
         <label class="check"><input id="translateToggle" type="checkbox" checked><span class="box" aria-hidden="true"></span><span data-i18n="translate_vi">translate to Vietnamese</span></label>
         <label class="check"><input id="reviewSrt" name="review_srt" value="true" type="checkbox"><span class="box" aria-hidden="true"></span><span data-i18n="review_srt" data-i18n-attr="title:tip_review">stop after translating so I can fix the subtitles</span></label>
+        </div>
       </section>
 
       <section class="group" id="burnGroup">
         <h3 class="group-title" data-i18n="g_burn" data-i18n-attr="title:tip_burn">burned subtitles</h3>
         <input type="hidden" name="export_mode" value="burn">
         <input type="hidden" id="targetLang" name="target_lang" value="vi">
+        <div class="row pair">
         <div class="field" id="fontSizeField">
           <label for="subtitleFontSize" data-i18n="font_size">font size</label>
           <div class="slider-row">
@@ -735,29 +768,32 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
             <input id="coverBottom" type="range" min="0" max="30" value="0" step="1">
             <output id="coverBottomVal" for="coverBottom"></output>
           </div>
-          <span class="field-help" data-i18n="cover_help">Chinese/Japanese videos with burned-in subtitles: ~12–18%.</span>
         </div>
+        </div>
+        <div class="row pair">
         <label class="check"><input name="flip" value="true" type="checkbox"><span class="box" aria-hidden="true"></span><span data-i18n="flip" data-i18n-attr="title:tip_flip">flip video horizontally</span></label>
         <label class="check"><input name="title_bar" value="true" type="checkbox"><span class="box" aria-hidden="true"></span><span data-i18n="title_bar" data-i18n-attr="title:tip_title_bar">black title bar on top (translated video title)</span></label>
-        <div class="draft-layout">
-          <button type="button" class="btn" id="draftLayoutBtn" data-i18n="draft_layout" data-i18n-attr="title:tip_draft_layout">drag positions on a black frame</button>
-          <span class="field-help" id="draftLayoutState"></span>
-          <input type="hidden" name="layout_title" id="layout_title"><input type="hidden" name="layout_credit" id="layout_credit"><input type="hidden" name="layout_sub" id="layout_sub"><input type="hidden" name="layout_texts" id="layout_texts">
-        </div>
         <label class="check"><input id="verticalToggle" name="vertical" value="true" type="checkbox"><span class="box" aria-hidden="true"></span><span data-i18n="vertical" data-i18n-attr="title:tip_vertical">vertical 9:16 video (Reels / Shorts)</span></label>
+        <label class="check"><input id="showSource" name="show_source" value="true" type="checkbox"><span class="box" aria-hidden="true"></span><span data-i18n="show_source">show the source name on the video</span></label>
+        </div>
         <div class="field" id="titleFields" hidden>
           <label for="verticalLayout" data-i18n="vertical_layout">picture</label>
           <select id="verticalLayout" name="vertical_layout">
             <option value="fit" selected data-i18n="layout_fit">whole picture on a blurred background</option>
             <option value="crop" data-i18n="layout_crop">crop the middle to 4:5 (bigger, loses the sides)</option>
           </select>
+          <div class="row">
+            <div class="field">
           <label for="titleTop" data-i18n="title_top">title in the top band</label>
           <input class="text-input" id="titleTop" name="title_top" type="text" maxlength="40">
+            </div>
+            <div class="field">
           <label for="titleBottom" data-i18n="title_bottom">line in the bottom band</label>
           <input class="text-input" id="titleBottom" name="title_bottom" type="text" maxlength="40">
+            </div>
+          </div>
           <span class="field-help" data-i18n="title_help">Up to 40 characters each; empty = plain band.</span>
         </div>
-        <label class="check"><input id="showSource" name="show_source" value="true" type="checkbox"><span class="box" aria-hidden="true"></span><span data-i18n="show_source">show the source name on the video</span></label>
         <div class="field" id="sourceCreditField" hidden>
           <label for="sourceCredit" data-i18n="source_name">source name</label>
           <input class="text-input" id="sourceCredit" name="source_credit" type="text" maxlength="100" data-i18n-attr="placeholder:source_ph">
@@ -789,12 +825,19 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
                 <option value="mono">Mono</option>
               </select>
             </div>
-          </div>
+            <div class="field">
           <label for="creditOpacity" data-i18n="credit_opacity">opacity</label>
           <div class="slider-row">
             <input id="creditOpacity" name="credit_opacity" type="range" min="10" max="100" value="100" step="5">
             <output id="creditOpacityVal" for="creditOpacity">100%</output>
           </div>
+            </div>
+          </div>
+        </div>
+        <div class="draft-layout">
+          <button type="button" class="btn" id="draftLayoutBtn" data-i18n="draft_layout" data-i18n-attr="title:tip_draft_layout">drag positions on a black frame</button>
+          <span class="field-help" id="draftLayoutState"></span>
+          <input type="hidden" name="layout_title" id="layout_title"><input type="hidden" name="layout_credit" id="layout_credit"><input type="hidden" name="layout_sub" id="layout_sub"><input type="hidden" name="layout_texts" id="layout_texts">
         </div>
       </section>
 
@@ -819,13 +862,11 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
         </div>
         <div class="field" id="separateField">
           <label class="check"><input id="separateVocals" name="separate_vocals" value="true" type="checkbox"><span class="box" aria-hidden="true"></span><span data-i18n="separate" data-i18n-attr="title:tip_demucs">remove the original voice, keep the music (Demucs)</span></label>
-          <span class="field-help" data-i18n="separate_help">"Original audio" then sets the music level: 60–100% works well. First run downloads an ~80 MB model.</span>
         </div>
         <div id="musicField" class="row">
           <div class="field">
-            <label for="musicFile" data-i18n="music">add music</label>
+            <label for="musicFile" data-i18n="music" data-i18n-attr="title:tip_music">add music</label>
             <input id="musicFile" name="music_file" type="file" accept="audio/*">
-            <span class="field-help" data-i18n="music_help">Loops under the whole voice-over. Empty = no music.</span>
           </div>
           <div class="field">
             <label for="musicVolume" data-i18n="music_volume">music level</label>
@@ -835,13 +876,13 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
             </div>
           </div>
         </div>
+        <div class="row one-two">
         <div class="field">
           <label for="ttsProvider" data-i18n-attr="title:tip_tts">engine</label>
           <select id="ttsProvider" name="tts_provider">
-            <option value="edge">Edge-TTS (online)</option>
-            <option value="vieneu" selected>VieNeu-TTS (offline)</option>
+            <option value="edge">Edge-TTS</option>
+            <option value="vieneu" selected>VieNeu-TTS</option>
           </select>
-          <span class="field-help" id="ttsProviderHelp"></span>
         </div>
         <div class="field">
           <label for="ttsVoice" data-i18n="voice">voice</label>
@@ -849,9 +890,11 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
             <select id="ttsVoice" name="tts_voice"></select>
             <button type="button" id="previewVoiceBtn" class="btn" data-i18n-attr="title:listen_title"><span data-i18n="listen">listen</span></button>
           </div>
-          <span class="field-help" id="ttsVoiceHelp"></span>
+        </div>
+          <span class="field-help" id="ttsProviderHelp"></span>
         </div>
 
+        <div class="row pair">
         <details class="more" id="cloneVoiceField">
           <summary data-i18n="clone" data-i18n-attr="title:tip_clone">voice clone (VieNeu)</summary>
           <div class="more-body">
@@ -910,6 +953,7 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
             </div>
           </div>
         </details>
+        </div>
       </section>
     </div>
 
@@ -1010,7 +1054,7 @@ const I18N = {
     theme_to_dark: 'Switch to dark theme', theme_to_light: 'Switch to light theme',
     palette_toggle: 'Catppuccin colours (Mocha when dark, Latte when light)',
     matcha_toggle: 'Matcha colours (Astryx theme, light and dark)',
-    add_video: '+ Add video', queue: 'queue', preview_title: 'preview', tagline: 'Vietnamese dubbing', filters_label: 'Filter jobs by status', f_all: 'all jobs', f_running: 'running', f_waiting: 'waiting', f_done: 'done', f_error: 'failed', download_all: '↓ Download all .zip', retry_failed: '↻ Retry failed ({n})', clear_done: '× Clear done ({n})', export_all: '→ Downloads all ({n})', export_all_busy: 'copying…', export_all_line: '→ Downloads: {d}/{t} videos · {p}%', export_all_result: 'Copied {c} new video(s), {s} already there.\n{f}', export_all_failed: 'Copy stopped after {d}/{t}: {e}', tip_mode_full: 'Whole pipeline: Whisper writes down the speech, it is translated to Vietnamese, read out by a TTS voice, and the subtitles are burned in.', tip_mode_srt: 'You already have Vietnamese subtitles (.srt): speech recognition and translation are skipped; the file drives the voice-over and the burned subtitles.', tip_mode_transform: 'No voice-over, no subtitles: only flip, blur the bottom, add the source name or cut.', tip_video_height: 'Maximum height of the YouTube download. Lower = faster download, smaller file. 1080 is the highest available.', tip_srt: 'SRT: a plain-text subtitle file. Each cue has a number, a start --> end time and the text.', tip_whisper: 'Whisper: the speech-to-text model; it writes down what is said, with timestamps. Bigger = more accurate but slower. large-v3-turbo is fast and accurate (default). Skipped when the YouTube video has its own subtitles.', tip_review: 'The job pauses after translating; open “edit subs” on it to fix lines, then save to continue.', tip_burn: 'Burned (hard) subtitles are drawn into the picture: they show in every player but cannot be turned off. Soft subtitles are a separate track you can switch on/off.', tip_cover: 'Blurs a band at the bottom of the picture to hide subtitles already burned into the source, so ours do not overlap them.', tip_flip: 'Mirrors the picture left-right. Our subtitles and the source name stay readable.', tip_bg_audio: 'Volume of the original audio under the Vietnamese voice. 0% = only the Vietnamese voice.', tip_demucs: 'Demucs: an AI model that splits the voice from the music/effects. The original voice is removed, the music stays under the Vietnamese voice.', tip_tts: 'TTS (text-to-speech) reads the Vietnamese subtitles aloud. Edge-TTS: Microsoft voices, online. VieNeu-TTS: runs on this machine, more voices, voice cloning.', tip_clone: 'Voice cloning: VieNeu copies the voice from a short sample (~8 s of clear speech) and reads the whole video in that voice.', tip_devices: 'Where each model runs. GPU (CUDA, the NVIDIA card) is several times faster; CPU is the fallback when the GPU runs out of memory (VRAM).', tip_retry: 'Queue every failed job again; each resumes from the last step it finished.', tip_clear_done: 'Delete every finished job and its files from jobs/ (copy them to Downloads first).', tip_export_all: 'Copy the final video of every finished job to ~/Downloads/ViVidDubber-<today>/. Videos exported on an earlier day are skipped.', tip_download_all: 'Download every finished video as one .zip file through the browser.', confirm_clear_done: 'Delete {n} finished jobs and their output files?', job_list: 'Job list',
+    add_video: '+ Add video', queue: 'queue', preview_title: 'preview', tagline: 'Vietnamese dubbing', filters_label: 'Filter jobs by status', f_all: 'all jobs', f_running: 'running', f_waiting: 'waiting', f_done: 'done', f_error: 'failed', download_all: '↓ Download all .zip', retry_failed: '↻ Retry failed ({n})', clear_done: '× Clear done ({n})', export_all: '→ Downloads all ({n})', export_all_busy: 'copying…', export_all_line: '→ Downloads: {d}/{t} videos · {p}%', export_all_result: 'Copied {c} new video(s), {s} already there.\n{f}', export_all_failed: 'Copy stopped after {d}/{t}: {e}', tip_mode_full: 'Whole pipeline: Whisper writes down the speech, it is translated to Vietnamese, read out by a TTS voice, and the subtitles are burned in.', tip_mode_srt: 'You already have Vietnamese subtitles (.srt): speech recognition and translation are skipped; the file drives the voice-over and the burned subtitles.', tip_mode_transform: 'No voice-over, no subtitles: only flip, blur the bottom, add the source name or cut.', tip_video_height: 'Maximum height of the YouTube download. Lower = faster download, smaller file. 1080 is the highest available.', tip_srt: 'SRT: a plain-text subtitle file. Each cue has a number, a start --> end time and the text.', tip_whisper: 'Whisper: the speech-to-text model; it writes down what is said, with timestamps. Bigger = more accurate but slower. large-v3-turbo is fast and accurate (default). Skipped when the YouTube video has its own subtitles.', tip_review: 'The job pauses after translating; open “edit subs” on it to fix lines, then save to continue.', tip_burn: 'Burned (hard) subtitles are drawn into the picture: they show in every player but cannot be turned off. Soft subtitles are a separate track you can switch on/off.', tip_cover: 'Blurs a band at the bottom of the picture to hide subtitles already burned into the source, so ours do not overlap them. Chinese/Japanese videos with burned-in subtitles: ~12–18%.', tip_flip: 'Mirrors the picture left-right. Our subtitles and the source name stay readable.', tip_bg_audio: 'Volume of the original audio under the Vietnamese voice. 0% = only the Vietnamese voice.', tip_demucs: 'Demucs: an AI model that splits the voice from the music/effects. The original voice is removed, the music stays under the Vietnamese voice. "Original audio" then sets the music level: 60–100% works well. First run downloads an ~80 MB model.', tip_tts: 'TTS (text-to-speech) reads the Vietnamese subtitles aloud. Edge-TTS: Microsoft voices, online. VieNeu-TTS: runs on this machine, more voices, voice cloning.', tip_clone: 'Voice cloning: VieNeu copies the voice from a short sample (~8 s of clear speech) and reads the whole video in that voice.', tip_devices: 'Where each model runs. GPU (CUDA, the NVIDIA card) is several times faster; CPU is the fallback when the GPU runs out of memory (VRAM).', tip_retry: 'Queue every failed job again; each resumes from the last step it finished.', tip_clear_done: 'Delete every finished job and its files from jobs/ (copy them to Downloads first).', tip_export_all: 'Copy the final video of every finished job to ~/Downloads/ViVidDubber-<today>/. Videos exported on an earlier day are skipped.', tip_download_all: 'Download every finished video as one .zip file through the browser.', confirm_clear_done: 'Delete {n} finished jobs and their output files?', job_list: 'Job list',
     empty_a: 'Queue is empty. Press ', empty_b: ' or ',
     loading_config: 'Reading server config…', config_failed: 'Server config not available.', no_job: 'No jobs yet.',
     add_title: 'add video', close: 'Close',
@@ -1029,21 +1073,21 @@ const I18N = {
     trim_from: 'cut from', trim_to: 'to', trim_end_ph: 'end of video', trim_title: 'e.g. 90, 1:30, 1:02:03',
     g_recog: 'recognition & translation', video_lang: 'video language',
     lang_en: 'English', lang_zh: 'Chinese', lang_ja: 'Japanese',
-    translate_with: 'translate with', prov_envit5: 'EnViT5 (offline, English only)', translate_vi: 'translate to Vietnamese',
-    review_srt: 'stop after translating so I can fix the subtitles',
+    translate_with: 'translate with', translate_vi: 'translate',
+    review_srt: 'stop after translating to fix the subtitles',
     skip_sponsors: 'cut out sponsor segments (SponsorBlock)',
     tip_sponsors: 'Removes the paid-sponsor parts that SponsorBlock users marked on this YouTube video. Then the video\'s own subtitles are not used (Whisper listens instead). Ignored when you set cut from/to.',
     g_burn: 'burned subtitles', font_size: 'font size', cover: 'blur original subtitles at the bottom',
-    cover_help: 'Chinese/Japanese videos with burned-in subtitles: ~12–18%.', off: 'Off', flip: 'flip video horizontally',
+    off: 'Off', flip: 'flip video horizontally',
     srt_title_label: 'title in the title bar', srt_title_ph: 'empty = translate the video title again', srt_title_source: 'original: {title}',
-    title_bar: 'title bar on top (translated video title)', v_title_bar: 'title bar',
+    title_bar: 'title bar (translated title)', v_title_bar: 'title bar',
     tip_title_bar: 'Burned video only, not with 9:16: a translucent dark rounded card at the top centre of the picture with the video title in capitals, translated by the chosen translator.',
-    vertical: 'vertical 9:16 video (Reels / Shorts)', title_top: 'title in the top band', title_bottom: 'line in the bottom band',
+    vertical: 'vertical 9:16 (Reels / Shorts)', title_top: 'title in the top band', title_bottom: 'line in the bottom band',
     title_help: 'Up to 40 characters each; empty = plain band.',
     tip_vertical: 'Burned video only: 1080×1920 with a coloured band above and below the picture. By default the whole picture is kept and a blurred copy fills the space around it; cropping to 4:5 makes it bigger but cuts the left and right edges.',
     vertical_layout: 'picture', layout_fit: 'whole picture on a blurred background', layout_crop: 'crop the middle to 4:5 (bigger, loses the sides)',
     v_vertical: '9:16', v_vertical_crop: '9:16 cropped 4:5',
-    show_source: 'show the source name on the video', source_name: 'source name', source_ph: 'YouTube: channel name, filled in for you',
+    show_source: 'show the source name', source_name: 'source name', source_ph: 'YouTube: channel name, filled in for you',
     source_help: 'Burned as "Cre: …" on the video. Empty = channel name for YouTube links.',
     credit_pos: 'position', pos_tl: 'top left', pos_tr: 'top right', pos_bl: 'bottom left', pos_br: 'bottom right',
     credit_style: 'style', style_outline: 'outline', style_shadow: 'shadow', style_emboss: 'watermark (faint)', style_box: 'dark box',
@@ -1052,16 +1096,15 @@ const I18N = {
     bg_audio: 'original audio', vi_voice: 'Vietnamese voice', voice: 'voice', listen: 'listen', listen_title: 'Preview this voice',
     clone: 'voice clone (VieNeu)', saved_voice: 'saved voice', none_opt: '— none —',
     delete: 'delete', delete_voice_title: 'Delete saved voice', confirm_delete: 'Delete voice "{name}"?',
-    g_preset: 'preset', preset_name_ph: 'preset name (empty = update the picked one)', preset_name_aria: 'Preset name',
-    preset_help: 'Saves the options below (not the video, cut times or source name). Picking a preset fills them in; it is picked again on the next visit.',
+    g_preset: 'preset', preset_name_ph: 'name, empty=update', preset_name_aria: 'Preset name',
+    preset_help: 'Saves every option below except the video, cut times and source name.',
     delete_preset_title: 'Delete preset', confirm_delete_preset: 'Delete preset "{name}"?', name_preset: 'Name the preset before saving.',
     clone_file: 'or a new sample file (clear voice, cut to 8 s)', clone_name_ph: 'name to save the voice', clone_name_aria: 'New voice name',
     save: 'save', clear_file: 'clear file', clear_file_title: 'Remove sample file',
     pick_clone_file: 'Choose a sample file before saving.', name_clone: 'Name the voice before saving.',
     devices: 'devices (CPU / GPU)', translate_device: 'translation (offline)', separate_device: 'vocal removal (Demucs)',
     separate: 'remove the original voice, keep the music (Demucs)',
-    separate_help: '"Original audio" then sets the music level: 60–100% works well. First run downloads an ~80 MB model.',
-    music: 'add music', music_help: 'Loops under the whole voice-over. Empty = no music.', music_volume: 'music level',
+    music: 'add music', tip_music: 'Loops under the whole voice-over. Empty = no music.', music_volume: 'music level',
     submit: 'Add to queue', adding_links: 'Adding links…', uploading: 'Uploading…',
     shutdown: 'power off when the queue is done', shutdown_cancel: 'cancel power-off',
     tip_shutdown: 'When the last waiting job finishes, the computer powers off after a 60 s countdown you can cancel here. Paused jobs do not hold it back. Turns itself off after use and when the server restarts.',
@@ -1118,7 +1161,7 @@ const I18N = {
     st_download: 'Download video', st_cut: 'Cut video', st_separate: 'Remove original voice', st_audio: 'Extract audio', st_asr: 'Speech recognition',
     st_translate: 'Translate subtitles', st_mux: 'Mux subtitles', st_dub: 'Voice-over', st_burn: 'Burn subtitles',
     st_waiting: 'Waiting', st_done: 'Done', st_failed: 'Failed',
-    help_google: 'Google Translate, free, no API key',
+    help_google: 'Google Translate online · free, no API key · needs internet',
     help_gemini: 'Gemini API · needs GEMINI_API_KEY set before starting the server · translates with context',
     note_gemini: 'Gemini online · free key at aistudio.google.com · ~60 lines per request',
     help_gemini_nokey: 'Gemini off: start the server with GEMINI_API_KEY=... uv run python app.py',
@@ -1127,10 +1170,9 @@ const I18N = {
     note_envit5: 'EnViT5 local (Transformers) · GPU · offline once downloaded',
     help_hf: 'Hy-MT2-1.8B offline · model from HuggingFace · GPU if available',
     note_hf: 'HuggingFace direct · Transformers · 4-bit to cut VRAM (~1.2GB) · offline after the first run',
-    help_edge: 'Edge-TTS online · Microsoft Neural · needs internet', voice_help_edge: 'Pick one of the 2 Edge-TTS voices',
+    help_edge: 'Edge-TTS online · Microsoft Neural · needs internet',
     note_edge: 'Edge-TTS · Microsoft Neural · online · 2 voices',
     help_vieneu: 'VieNeu-TTS offline · 23 voices · 3 regions · voice cloning',
-    voice_help_vieneu: '23 VieNeu voices (North/Central/South) · voice cloning · offline',
     note_vieneu: 'VieNeu-TTS · offline · 23 voices · 48 kHz · voice cloning',
     g_m: 'Male', g_f: 'Female', r_n: 'North', r_c: 'Central', r_s: 'South',
     s_news: 'News', s_natural: 'Natural', s_story: 'Storytelling', s_audiobook: 'Audiobook', s_narration: 'Narration',
@@ -1154,7 +1196,7 @@ const I18N = {
     theme_to_dark: 'Chuyển sang giao diện tối', theme_to_light: 'Chuyển sang giao diện sáng',
     palette_toggle: 'Màu Catppuccin (tối: Mocha, sáng: Latte)',
     matcha_toggle: 'Màu Matcha (theme Astryx, sáng và tối)',
-    add_video: '+ Thêm video', queue: 'hàng đợi', preview_title: 'xem trước', tagline: 'lồng tiếng Việt', filters_label: 'Lọc job theo trạng thái', f_all: 'tất cả', f_running: 'đang chạy', f_waiting: 'đang chờ', f_done: 'xong', f_error: 'lỗi', download_all: '↓ Tải tất cả .zip', retry_failed: '↻ Chạy lại job lỗi ({n})', clear_done: '× Xoá job đã xong ({n})', export_all: '→ Downloads tất cả ({n})', export_all_busy: 'đang chép…', export_all_line: '→ Downloads: {d}/{t} video · {p}%', export_all_result: 'Đã chép {c} video mới, {s} video đã có sẵn.\n{f}', export_all_failed: 'Dừng chép sau {d}/{t}: {e}', tip_mode_full: 'Chạy hết: Whisper nghe lời nói thành chữ, dịch sang tiếng Việt, đọc bằng giọng TTS, rồi burn phụ đề vào hình.', tip_mode_srt: 'Đã có sẵn phụ đề tiếng Việt (.srt): bỏ qua nhận dạng giọng nói và dịch; file này dùng để lồng tiếng và burn phụ đề.', tip_mode_transform: 'Không lồng tiếng, không phụ đề: chỉ lật hình, làm mờ đáy, ghi tên nguồn hoặc cắt.', tip_video_height: 'Chiều cao tối đa khi tải từ YouTube. Thấp hơn = tải nhanh hơn, file nhẹ hơn. Cao nhất là 1080.', tip_srt: 'SRT: file phụ đề dạng chữ. Mỗi câu gồm số thứ tự, thời gian bắt đầu --> kết thúc và nội dung.', tip_whisper: 'Whisper: model nhận dạng giọng nói, chép lời nói thành chữ kèm thời gian. Model càng lớn càng chính xác nhưng chậm hơn. large-v3-turbo nhanh và chính xác (mặc định). Bỏ qua khi video YouTube có sẵn phụ đề.', tip_review: 'Job tạm dừng sau khi dịch; bấm “sửa phụ đề” ở job để sửa từng câu, lưu lại là chạy tiếp.', tip_burn: 'Phụ đề burn (cứng) được vẽ thẳng vào hình: trình phát nào cũng thấy nhưng không tắt được. Phụ đề mềm là một track riêng, bật/tắt được.', tip_cover: 'Làm mờ một dải ở đáy hình để che phụ đề có sẵn trong video gốc, tránh chồng lên phụ đề của mình.', tip_flip: 'Lật gương hình trái-phải. Phụ đề và tên nguồn của mình vẫn đọc bình thường.', tip_bg_audio: 'Âm lượng tiếng gốc nằm dưới giọng Việt. 0% = chỉ còn giọng Việt.', tip_demucs: 'Demucs: model AI tách giọng nói khỏi nhạc/hiệu ứng. Giọng gốc bị bỏ, nhạc nền giữ lại dưới giọng Việt.', tip_tts: 'TTS (chuyển chữ thành giọng nói) đọc phụ đề tiếng Việt. Edge-TTS: giọng Microsoft, cần mạng. VieNeu-TTS: chạy trên máy này, nhiều giọng, clone được giọng.', tip_clone: 'Clone giọng: VieNeu bắt chước giọng từ một đoạn mẫu ngắn (~8 giây nói rõ) rồi đọc cả video bằng giọng đó.', tip_devices: 'Mỗi model chạy ở đâu. GPU (CUDA, card NVIDIA) nhanh hơn nhiều lần; CPU là phương án dự phòng khi GPU hết bộ nhớ (VRAM).', tip_retry: 'Cho mọi job lỗi chạy lại; mỗi job chạy tiếp từ bước cuối đã xong.', tip_clear_done: 'Xoá mọi job đã xong cùng file trong jobs/ (nên chép ra Downloads trước).', tip_export_all: 'Chép video thành phẩm của mọi job đã xong vào ~/Downloads/ViVidDubber-<hôm nay>/. Video đã xuất ở ngày trước thì bỏ qua.', tip_download_all: 'Tải mọi video đã xong về dưới dạng một file .zip qua trình duyệt.', confirm_clear_done: 'Xoá {n} job đã xong cùng các file đầu ra?', job_list: 'Danh sách job',
+    add_video: '+ Thêm video', queue: 'hàng đợi', preview_title: 'xem trước', tagline: 'lồng tiếng Việt', filters_label: 'Lọc job theo trạng thái', f_all: 'tất cả', f_running: 'đang chạy', f_waiting: 'đang chờ', f_done: 'xong', f_error: 'lỗi', download_all: '↓ Tải tất cả .zip', retry_failed: '↻ Chạy lại job lỗi ({n})', clear_done: '× Xoá job đã xong ({n})', export_all: '→ Downloads tất cả ({n})', export_all_busy: 'đang chép…', export_all_line: '→ Downloads: {d}/{t} video · {p}%', export_all_result: 'Đã chép {c} video mới, {s} video đã có sẵn.\n{f}', export_all_failed: 'Dừng chép sau {d}/{t}: {e}', tip_mode_full: 'Chạy hết: Whisper nghe lời nói thành chữ, dịch sang tiếng Việt, đọc bằng giọng TTS, rồi burn phụ đề vào hình.', tip_mode_srt: 'Đã có sẵn phụ đề tiếng Việt (.srt): bỏ qua nhận dạng giọng nói và dịch; file này dùng để lồng tiếng và burn phụ đề.', tip_mode_transform: 'Không lồng tiếng, không phụ đề: chỉ lật hình, làm mờ đáy, ghi tên nguồn hoặc cắt.', tip_video_height: 'Chiều cao tối đa khi tải từ YouTube. Thấp hơn = tải nhanh hơn, file nhẹ hơn. Cao nhất là 1080.', tip_srt: 'SRT: file phụ đề dạng chữ. Mỗi câu gồm số thứ tự, thời gian bắt đầu --> kết thúc và nội dung.', tip_whisper: 'Whisper: model nhận dạng giọng nói, chép lời nói thành chữ kèm thời gian. Model càng lớn càng chính xác nhưng chậm hơn. large-v3-turbo nhanh và chính xác (mặc định). Bỏ qua khi video YouTube có sẵn phụ đề.', tip_review: 'Job tạm dừng sau khi dịch; bấm “sửa phụ đề” ở job để sửa từng câu, lưu lại là chạy tiếp.', tip_burn: 'Phụ đề burn (cứng) được vẽ thẳng vào hình: trình phát nào cũng thấy nhưng không tắt được. Phụ đề mềm là một track riêng, bật/tắt được.', tip_cover: 'Làm mờ một dải ở đáy hình để che phụ đề có sẵn trong video gốc, tránh chồng lên phụ đề của mình. Video Trung/Nhật có phụ đề in sẵn: ~12–18%.', tip_flip: 'Lật gương hình trái-phải. Phụ đề và tên nguồn của mình vẫn đọc bình thường.', tip_bg_audio: 'Âm lượng tiếng gốc nằm dưới giọng Việt. 0% = chỉ còn giọng Việt.', tip_demucs: 'Demucs: model AI tách giọng nói khỏi nhạc/hiệu ứng. Giọng gốc bị bỏ, nhạc nền giữ lại dưới giọng Việt. Khi bật, thanh "audio gốc" chỉnh mức nhạc nền: nên đặt 60–100%. Lần đầu tải model ~80 MB.', tip_tts: 'TTS (chuyển chữ thành giọng nói) đọc phụ đề tiếng Việt. Edge-TTS: giọng Microsoft, cần mạng. VieNeu-TTS: chạy trên máy này, nhiều giọng, clone được giọng.', tip_clone: 'Clone giọng: VieNeu bắt chước giọng từ một đoạn mẫu ngắn (~8 giây nói rõ) rồi đọc cả video bằng giọng đó.', tip_devices: 'Mỗi model chạy ở đâu. GPU (CUDA, card NVIDIA) nhanh hơn nhiều lần; CPU là phương án dự phòng khi GPU hết bộ nhớ (VRAM).', tip_retry: 'Cho mọi job lỗi chạy lại; mỗi job chạy tiếp từ bước cuối đã xong.', tip_clear_done: 'Xoá mọi job đã xong cùng file trong jobs/ (nên chép ra Downloads trước).', tip_export_all: 'Chép video thành phẩm của mọi job đã xong vào ~/Downloads/ViVidDubber-<hôm nay>/. Video đã xuất ở ngày trước thì bỏ qua.', tip_download_all: 'Tải mọi video đã xong về dưới dạng một file .zip qua trình duyệt.', confirm_clear_done: 'Xoá {n} job đã xong cùng các file đầu ra?', job_list: 'Danh sách job',
     empty_a: 'Hàng đợi trống. Bấm ', empty_b: ' hoặc nhấn ',
     loading_config: 'Đang đọc cấu hình server…', config_failed: 'Server config chưa sẵn sàng.', no_job: 'Chưa có job.',
     add_title: 'thêm video', close: 'Đóng',
@@ -1173,16 +1215,16 @@ const I18N = {
     trim_from: 'cắt từ', trim_to: 'đến', trim_end_ph: 'hết video', trim_title: 'Vd: 90, 1:30, 1:02:03',
     g_recog: 'nhận dạng & dịch', video_lang: 'ngôn ngữ video',
     lang_en: 'Tiếng Anh', lang_zh: 'Tiếng Trung', lang_ja: 'Tiếng Nhật',
-    translate_with: 'dịch bằng', prov_envit5: 'EnViT5 (offline, chỉ tiếng Anh)', translate_vi: 'dịch sang tiếng Việt',
+    translate_with: 'dịch bằng', translate_vi: 'dịch sang tiếng Việt',
     review_srt: 'dừng sau khi dịch để tôi sửa phụ đề',
     skip_sponsors: 'cắt bỏ đoạn quảng cáo sponsor (SponsorBlock)',
     tip_sponsors: 'Cắt các đoạn quảng cáo nhà tài trợ mà cộng đồng SponsorBlock đã đánh dấu trên video YouTube này. Khi đó không dùng phụ đề có sẵn của video (Whisper nghe thay). Bỏ qua nếu có nhập cắt từ/đến.',
     g_burn: 'phụ đề burn', font_size: 'cỡ chữ', cover: 'làm mờ phụ đề gốc ở đáy',
-    cover_help: 'Video Trung/Nhật có phụ đề in sẵn: ~12–18%.', off: 'Tắt', flip: 'lật video ngang',
+    off: 'Tắt', flip: 'lật video ngang',
     srt_title_label: 'tiêu đề trên dải tiêu đề', srt_title_ph: 'để trống = dịch lại tiêu đề video', srt_title_source: 'gốc: {title}',
-    title_bar: 'dải tiêu đề ở trên (tiêu đề video đã dịch)', v_title_bar: 'dải tiêu đề',
+    title_bar: 'dải tiêu đề (đã dịch)', v_title_bar: 'dải tiêu đề',
     tip_title_bar: 'Chỉ áp dụng cho video burn, không dùng cùng 9:16: một thẻ bo góc tối, trong mờ ở giữa mép trên hình, ghi tiêu đề video (chữ in hoa) do bộ dịch đang chọn dịch sang tiếng Việt.',
-    vertical: 'video dọc 9:16 (Reels / Shorts)', title_top: 'tiêu đề ở dải trên', title_bottom: 'dòng chữ ở dải dưới',
+    vertical: 'dọc 9:16 (Reels / Shorts)', title_top: 'tiêu đề ở dải trên', title_bottom: 'dòng chữ ở dải dưới',
     title_help: 'Tối đa 40 ký tự mỗi dòng; để trống = dải màu trơn.',
     tip_vertical: 'Chỉ áp dụng cho video burn: 1080×1920, có dải màu phía trên và dưới hình. Mặc định giữ nguyên cả hình, phần trống quanh hình là chính video đó làm mờ; cắt 4:5 thì hình to hơn nhưng mất hai mép trái phải.',
     vertical_layout: 'khung hình', layout_fit: 'giữ nguyên cả hình, nền mờ', layout_crop: 'cắt lấy phần giữa 4:5 (to hơn, mất hai mép)',
@@ -1196,16 +1238,15 @@ const I18N = {
     bg_audio: 'audio gốc', vi_voice: 'giọng Việt', voice: 'giọng đọc', listen: 'nghe', listen_title: 'Nghe thử giọng',
     clone: 'clone giọng (VieNeu)', saved_voice: 'giọng đã lưu', none_opt: '— không dùng —',
     delete: 'xoá', delete_voice_title: 'Xoá giọng đã lưu', confirm_delete: 'Xoá giọng "{name}"?',
-    g_preset: 'cấu hình sẵn', preset_name_ph: 'tên cấu hình (để trống = cập nhật cái đang chọn)', preset_name_aria: 'Tên cấu hình',
-    preset_help: 'Lưu các tuỳ chọn bên dưới (trừ video, thời điểm cắt và tên nguồn). Chọn một cấu hình để điền lại; lần mở sau tự chọn lại.',
+    g_preset: 'cấu hình sẵn', preset_name_ph: 'tên (trống = cập nhật)', preset_name_aria: 'Tên cấu hình',
+    preset_help: 'Lưu các tuỳ chọn bên dưới, trừ video, thời điểm cắt và tên nguồn.',
     delete_preset_title: 'Xoá cấu hình', confirm_delete_preset: 'Xoá cấu hình "{name}"?', name_preset: 'Đặt tên cấu hình trước khi lưu.',
     clone_file: 'hoặc file mẫu mới (giọng rõ, tự cắt còn 8 giây)', clone_name_ph: 'tên để lưu giọng', clone_name_aria: 'Tên giọng mới',
     save: 'lưu', clear_file: 'bỏ file', clear_file_title: 'Bỏ file mẫu',
     pick_clone_file: 'Chọn file mẫu trước khi lưu.', name_clone: 'Đặt tên cho giọng trước khi lưu.',
     devices: 'thiết bị chạy (CPU / GPU)', translate_device: 'dịch (offline)', separate_device: 'tách giọng (Demucs)',
     separate: 'bỏ giọng gốc, giữ nhạc nền (Demucs)',
-    separate_help: 'Khi bật, thanh "audio gốc" chỉnh mức nhạc nền: nên đặt 60–100%. Lần đầu tải model ~80 MB.',
-    music: 'chèn nhạc nền', music_help: 'Lặp lại suốt video, nằm dưới giọng Việt. Để trống = không chèn.', music_volume: 'mức nhạc',
+    music: 'chèn nhạc nền', tip_music: 'Lặp lại suốt video, nằm dưới giọng Việt. Để trống = không chèn.', music_volume: 'mức nhạc',
     submit: 'Thêm vào hàng đợi', adding_links: 'Đang thêm link…', uploading: 'Đang upload…',
     shutdown: 'tắt máy khi xong hàng đợi', shutdown_cancel: 'huỷ tắt máy',
     tip_shutdown: 'Khi job cuối trong hàng đợi xong, máy tắt sau 60 giây đếm ngược (huỷ được ở đây). Job đang tạm dừng không giữ máy lại. Tự tắt chế độ này sau khi dùng và khi server khởi động lại.',
@@ -1262,7 +1303,7 @@ const I18N = {
     st_download: 'Tải video', st_cut: 'Cắt video', st_separate: 'Tách giọng gốc', st_audio: 'Tách audio', st_asr: 'Nhận dạng giọng',
     st_translate: 'Dịch phụ đề', st_mux: 'Ghép phụ đề', st_dub: 'Lồng tiếng', st_burn: 'Burn phụ đề',
     st_waiting: 'Đang chờ', st_done: 'Xong', st_failed: 'Lỗi',
-    help_google: 'Google Translate free, không cần API key',
+    help_google: 'Google Translate online · miễn phí, không cần API key · cần internet',
     help_gemini: 'Gemini API · cần đặt GEMINI_API_KEY trước khi chạy server · dịch theo ngữ cảnh',
     note_gemini: 'Gemini online · key miễn phí ở aistudio.google.com · ~60 dòng mỗi request',
     help_gemini_nokey: 'Gemini đang tắt: chạy server bằng GEMINI_API_KEY=... uv run python app.py',
@@ -1271,10 +1312,9 @@ const I18N = {
     note_envit5: 'EnViT5 local (Transformers) · chạy GPU · offline sau khi tải model',
     help_hf: 'Hy-MT2-1.8B offline · tải model từ HuggingFace · GPU nếu có',
     note_hf: 'HuggingFace direct · Transformers · 4-bit giảm VRAM (~1.2GB) · offline sau lần đầu',
-    help_edge: 'Edge-TTS online · Microsoft Neural · cần internet', voice_help_edge: 'Chọn 1 trong 2 giọng Edge-TTS',
+    help_edge: 'Edge-TTS online · Microsoft Neural · cần internet',
     note_edge: 'Edge-TTS · Microsoft Neural · online · 2 giọng',
     help_vieneu: 'VieNeu-TTS offline · 23 giọng · 3 miền · clone giọng',
-    voice_help_vieneu: '23 giọng VieNeu (Bắc/Trung/Nam) · voice cloning · offline',
     note_vieneu: 'VieNeu-TTS · offline · 23 giọng · 48 kHz · voice cloning',
     g_m: 'Nam', g_f: 'Nữ', r_n: 'Bắc', r_c: 'Trung', r_s: 'Nam',
     s_news: 'Tin tức', s_natural: 'Tự nhiên', s_story: 'Kể chuyện', s_audiobook: 'Đọc truyện', s_narration: 'Giọng đọc',
@@ -1421,7 +1461,6 @@ const sourceLang = document.getElementById('sourceLang');
 const ttsProvider = document.getElementById('ttsProvider');
 const ttsProviderHelp = document.getElementById('ttsProviderHelp');
 const ttsVoice = document.getElementById('ttsVoice');
-const ttsVoiceHelp = document.getElementById('ttsVoiceHelp');
 const volumeControls = document.getElementById('volumeControls');
 const bgVolume = document.getElementById('bgVolume');
 const bgVolumeVal = document.getElementById('bgVolumeVal');
@@ -1498,12 +1537,11 @@ const DEFAULT_VOICE = { edge: 'vi-VN-HoaiMyNeural', vieneu: 'Thanh Bình' };
 function renderVoices() {
   const provider = ttsProvider.value;
   const keep = ttsVoice.dataset.provider === provider ? ttsVoice.value : DEFAULT_VOICE[provider];
-  const engine = provider === 'edge' ? 'Edge' : 'VieNeu';
   ttsVoice.replaceChildren(...['m', 'f'].map(gender => {
     const group = document.createElement('optgroup');
     group.label = t(`g_${gender}`);
-    VOICES[provider].filter(v => v[2] === gender).forEach(([value, name, g, region, style]) => {
-      const meta = [engine, t(`g_${g}`), region && t(region), t(style)].filter(Boolean).join(' · ');
+    VOICES[provider].filter(v => v[2] === gender).forEach(([value, name, , region, style]) => {
+      const meta = [region && t(region), t(style)].filter(Boolean).join(' · ');
       group.append(new Option(`${name} (${meta})`, value));
     });
     return group;
@@ -1569,6 +1607,7 @@ function setLang(next) {
   renderVoices();
   updateTranslationProviderUi();
   updateTtsProviderUi();
+  showDraftLayout();
   syncThemeToggle();
   if (fileInput.files.length) showSelectedFiles(fileInput.files); else resetDropText();
   coverBottomVal.textContent = coverBottom.value === '0' ? t('off') : `${coverBottom.value}%`;
@@ -3087,7 +3126,6 @@ function showDraftLayout() {
   document.getElementById('draftLayoutState').textContent = t(set ? 'draft_layout_set' : 'draft_layout_default');
 }
 [...Object.values(DRAFT_INPUTS), 'layout_texts'].forEach(id => document.getElementById(id).addEventListener('change', showDraftLayout));
-showDraftLayout();
 
 // Before a job exists: the same editor on a black 16:9 stage, with sample items from the add form's settings.
 function openDraftLayout() {
@@ -3245,7 +3283,6 @@ function updateTtsProviderUi() {
   if (!serverConfig) return;
   const edge = ttsProvider.value === 'edge';
   ttsProviderHelp.textContent = t(edge ? 'help_edge' : 'help_vieneu');
-  ttsVoiceHelp.textContent = t(edge ? 'voice_help_edge' : 'voice_help_vieneu');
   configNote.textContent = t(edge ? 'note_edge' : 'note_vieneu');
   serverStatus.textContent = edge ? 'EDGE TTS' : 'VIENEU OFFLINE';
   serverStatus.dataset.state = 'ready';
