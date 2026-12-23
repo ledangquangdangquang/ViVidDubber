@@ -45,6 +45,14 @@ def test_pause_resume():
         assert app._begin_step("run", "Extracting audio", 10, done) is False  # not paused any more: skips as before
         app.QUEUE_PENDING.clear()
 
+        # a pause that lands as the job finishes leaves it finished
+        app.JOBS["other"].status = "done"
+        assert app.pause_job("other")["status"] == "done" and app.JOBS["other"].status == "done"
+        # one that lands while the worker is picking the job up (off the queue, not running yet) is kept
+        app.JOBS["wait"].status = "queued"
+        app.pause_job("wait")
+        assert app.JOBS["wait"].pause_requested
+
 
 if __name__ == "__main__":
     test_pause_resume()

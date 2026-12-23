@@ -51,14 +51,14 @@ def parse_srt(srt_text: str) -> list[SubtitleBlock]:
             continue
 
         time_match = re.match(
-            r"(\d{2}:\d{2}:\d{2}[,. ]\d{3})\s*-->\s*(\d{2}:\d{2}:\d{2}[,. ]\d{3})",
+            r"(\d{1,2}:\d{2}:\d{2})[,. ](\d{3})\s*-->\s*(\d{1,2}:\d{2}:\d{2})[,. ](\d{3})",
             lines[time_line_idx],
         )
         if not time_match:
             continue
 
-        start = time_match.group(1).replace(".", ",").replace(" ", "")
-        end = time_match.group(2).replace(".", ",").replace(" ", "")
+        start = f"{time_match.group(1).zfill(8)},{time_match.group(2)}"
+        end = f"{time_match.group(3).zfill(8)},{time_match.group(4)}"
         text = " ".join(lines[time_line_idx + 1:])
         text = re.sub(r"\s+", " ", text).strip()
         if text:

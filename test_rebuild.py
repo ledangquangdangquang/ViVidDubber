@@ -18,7 +18,7 @@ def test_rebuild():
         app.rebuild_job("rb")
         job = app.JOBS["rb"]
         assert sorted(p.name for p in job_dir.iterdir()) == ["original.srt", "vi.srt"]  # earlier steps stay
-        assert job.status == "queued" and job.options == {"title_vi": "Tiêu đề", "redub": "true"}
+        assert job.status == "queued" and job.options == {"title_vi": "Tiêu đề", "redub": "true", "picture_stale": "true"}
         assert _status_code(app.rebuild_job, "rb") == 409  # only a done job
         assert _status_code(app.rebuild_job, "nope") == 404
         app.QUEUE_PENDING.clear()

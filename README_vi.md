@@ -25,7 +25,7 @@ video -> (cắt, tuỳ chọn) -> audio -> phụ đề (Whisper) -> dịch sang 
 ## Tính năng
 
 - **Nhận diện giọng nói**: Faster-Whisper chạy GPU (tự quay về CPU), ngôn ngữ nguồn Anh, Trung hoặc Nhật.
-- **Dịch**: HuggingFace Hy-MT2-1.8B (offline, 4-bit, mặc định), Google Translate (online, miễn phí) hoặc EnViT5 (offline, chỉ từ tiếng Anh).
+- **Dịch**: HuggingFace Hy-MT2-1.8B (offline, 4-bit, mặc định), Google Translate (online, miễn phí), Gemini API (online, dùng key của bạn), Claude (online, dùng gói Claude Pro/Max của bạn, không cần API key) hoặc EnViT5 (offline, chỉ từ tiếng Anh).
 - **Lồng tiếng**: VieNeu-TTS v3 Turbo (offline, 23 giọng Việt, clone giọng, mặc định) hoặc Edge-TTS (online, 2 giọng). Mỗi câu tự khớp với thời gian phụ đề.
 - **Sửa bản dịch**: tick *dừng sau khi dịch* thì job chờ sau bước dịch; `[sửa phụ đề]` mở từng dòng cạnh câu gốc, lưu là chạy tiếp sang lồng tiếng. Dùng được cả với job đã xong: chỉ những dòng sửa mới được đọc lại. Trình sửa đánh dấu các câu nên xem lại (chưa dịch, mất số, tên giữ nguyên ở câu này nhưng đổi ở câu khác, cùng câu gốc mà dịch hai kiểu, quá nhiều chữ so với thời gian) và có thể chỉ hiện các câu đó.
 - **Giữ nhạc nền**: tuỳ chọn tách giọng (Demucs `htdemucs`, model ~80 MB, chạy được trên GPU 4 GB) bỏ giọng gốc, giữ nhạc/hiệu ứng dưới giọng Việt.
@@ -143,24 +143,36 @@ Mỗi model có một thư mục `models--<org>--<tên>/`, ví dụ `models--Sys
 
 | Ngôn ngữ | Whisper | Dịch |
 |---|---|---|
-| Tiếng Anh (mặc định) | ✔ | Hy-MT2, Google, EnViT5 |
-| Tiếng Trung | ✔ | Hy-MT2, Google |
-| Tiếng Nhật | ✔ | Hy-MT2, Google |
+| Tiếng Anh (mặc định) | ✔ | Hy-MT2, Google, Gemini, Claude, EnViT5 |
+| Tiếng Trung | ✔ | Hy-MT2, Google, Gemini, Claude |
+| Tiếng Nhật | ✔ | Hy-MT2, Google, Gemini, Claude |
 
 Với tiếng Trung và tiếng Nhật, Whisper nhận thêm một câu gợi ý dấu câu cho mỗi đoạn 30 giây (thiếu nó Whisper bỏ hết dấu câu và viết chữ phồn thể), và câu được cắt tại `。？！` với giới hạn độ dài ngắn hơn. EnViT5 chỉ dịch từ tiếng Anh nên giao diện khoá nó với các ngôn ngữ khác.
 
 ## Model dịch — chọn cái nào?
 
-| | Hy-MT2-1.8B (mặc định) | Google Translate | EnViT5 |
-|---|---|---|---|
-| **API key** | Không | Không | Không |
-| **Cần internet khi chạy** | Không | Có | Không |
-| **Dung lượng tải** | ~3.5 GB | 0 | ~2.1 GB |
-| **VRAM** | ~1.2 GB (4-bit) | — | GPU không bắt buộc |
-| **Chất lượng** | Tốt nhất | Tốt | Khá |
-| **Ngôn ngữ nguồn** | Anh, Trung, Nhật | Anh, Trung, Nhật | Chỉ tiếng Anh |
+| | Hy-MT2-1.8B (mặc định) | Google Translate | Gemini API | Claude (Pro/Max) | EnViT5 |
+|---|---|---|---|---|---|
+| **API key** | Không | Không | `GEMINI_API_KEY` | Không (đăng nhập Claude Code) | Không |
+| **Cần internet khi chạy** | Không | Có | Có | Có | Không |
+| **Dung lượng tải** | ~3.5 GB | 0 | 0 | 0 | ~2.1 GB |
+| **VRAM** | ~1.2 GB (4-bit) | — | — | — | GPU không bắt buộc |
+| **Chất lượng** | Tốt nhất | Tốt | Dịch theo ngữ cảnh | Dịch theo ngữ cảnh | Khá |
+| **Ngôn ngữ nguồn** | Anh, Trung, Nhật | Anh, Trung, Nhật | Anh, Trung, Nhật | Anh, Trung, Nhật | Chỉ tiếng Anh |
 
 Model dịch offline được giữ trong bộ nhớ giữa các job, nên chỉ job đầu tiên mất thời gian nạp.
+
+### Gemini API
+
+Lấy key miễn phí ở <https://aistudio.google.com/apikey> rồi chạy server kèm key: `GEMINI_API_KEY=key-của-bạn uv run python app.py`. Không có key thì giao diện khoá lựa chọn này. Các biến `GEMINI_MODEL`, `GEMINI_FALLBACK_MODELS`, `GEMINI_BATCH_SIZE`: xem [README tiếng Anh](README.md#gemini-api).
+
+### Claude (gói Pro/Max)
+
+Dùng lệnh [Claude Code](https://claude.com/claude-code) trên máy với gói Claude của bạn, không cần API key. Cài đặt, đăng nhập một lần bằng `claude auth login`, rồi chạy server. Chưa đăng nhập thì giao diện khoá lựa chọn này.
+
+- App không truyền các biến `ANTHROPIC_*` cho lệnh này, nên key có sẵn trên máy không bị tính tiền.
+- Dịch tính vào hạn mức của gói. Hết hạn mức thì job báo lỗi; `↻ chạy lại job lỗi` sẽ dịch tiếp từ chỗ dừng. Nếu bạn đã bật "extra usage" trả phí trong tài khoản Claude, phần vượt hạn mức có thể bị tính tiền.
+- Model là Sonnet, ~60 dòng mỗi lần gửi, kèm 120 dòng đã dịch gần nhất để giữ nhất quán tên và cách xưng hô.
 
 ### Hy-MT2-1.8B
 
@@ -242,7 +254,7 @@ Job burn: trong form thêm video, `kéo vị trí trên nền đen` đặt vị 
 
 Job đã xong: `[làm lại]` render lại video với code hiện tại (dùng lại phụ đề, bản dịch và giọng đọc); `[thư mục]` mở video thành phẩm trong trình quản lý file.
 
-Các trường chính của `POST /api/jobs`: `source_lang` (`en`/`zh`/`ja`), `whisper_model`, `whisper_device`, `translation_provider` (`huggingface`/`google`/`envit5`), `translate_device`, `translate`, `dub`, `tts_provider` (`vieneu`/`edge`), `tts_voice`, `tts_device`, `background_volume` (0–1), `voice_volume`, `separate_vocals` / `separate_device`, `music_file` / `music_volume` (0–1), `review_srt`, `subtitle_font_size`, `trim_start`, `trim_end`, `flip`, `cover_bottom` (0–0.4), `vertical` / `vertical_layout` (`fit`/`crop`) / `title_top` / `title_bottom` (≤ 40 ký tự), `title_bar` (thẻ tiêu đề trong mờ ở trên ghi tiêu đề video đã dịch), `show_source`, `source_credit`, `credit_position` (`tl`/`tr`/`bl`/`br`), `credit_style` (`outline`/`shadow`/`emboss`/`box`), `credit_font` (`sans`/`serif`/`mono`), `credit_opacity` (0.1–1), `clone_ref_audio` / `clone_voice_name`.
+Các trường chính của `POST /api/jobs`: `source_lang` (`en`/`zh`/`ja`), `whisper_model`, `whisper_device`, `translation_provider` (`huggingface`/`google`/`gemini`/`claude`/`envit5`), `translate_device`, `translate`, `dub`, `tts_provider` (`vieneu`/`edge`), `tts_voice`, `tts_device`, `background_volume` (0–1), `voice_volume`, `separate_vocals` / `separate_device`, `music_file` / `music_volume` (0–1), `review_srt`, `subtitle_font_size`, `trim_start`, `trim_end`, `flip`, `cover_bottom` (0–0.4), `vertical` / `vertical_layout` (`fit`/`crop`) / `title_top` / `title_bottom` (≤ 40 ký tự), `title_bar` (thẻ tiêu đề trong mờ ở trên ghi tiêu đề video đã dịch), `show_source`, `source_credit`, `credit_position` (`tl`/`tr`/`bl`/`br`), `credit_style` (`outline`/`shadow`/`emboss`/`box`), `credit_font` (`sans`/`serif`/`mono`), `credit_opacity` (0.1–1), `clone_ref_audio` / `clone_voice_name`.
 
 ## Câu hỏi thường gặp
 

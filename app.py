@@ -36,7 +36,7 @@ _ANSI_RE = re.compile(r"\x1b\[[0-9;]*m")  # yt-dlp colours its errors
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024  # 2 GB
 _TIME_RE = re.compile(r"\d+(:\d{1,2}){0,2}(\.\d+)?")  # trim points: 90, 1:30, 1:02:03.5
 
-from pipeline.media import CREDIT_FONTS, CREDIT_POSITIONS, CREDIT_STYLES, TITLE_MAX_CHARS, burn_subtitles, download_video, extract_audio, has_audio, mux_soft_subtitles, probe_media, remove_section, replace_audio, resolve_video_urls, trim_video, BILI_ID_RE, YT_ID_RE
+from pipeline.media import CREDIT_FONTS, CREDIT_POSITIONS, CREDIT_STYLES, TITLE_MAX_CHARS, burn_subtitles, download_video, extract_audio, fits_mp4, has_audio, mux_soft_subtitles, probe_media, remove_section, replace_audio, resolve_video_urls, trim_video, BILI_ID_RE, YT_ID_RE
 from pipeline.separate import separate_background
 from pipeline.subtitle import SubtitleBlock, parse_srt, split_for_display, srt_time_to_seconds, write_srt
 from pipeline.transcribe import FasterWhisperTranscriber, regroup_cues
@@ -77,6 +77,8 @@ QUEUE_PENDING: list[str] = []
 QUEUE_RUNNING: str | None = None
 QUEUE_LOCK = threading.Lock()
 QUEUE_COND = threading.Condition(QUEUE_LOCK)
+
+_BURNS: dict[str, threading.Thread] = {}  # job id -> its background picture burn, which outlives a pause
 
 _WORKER_STARTED = False
 _WORKER_LOCK = threading.Lock()
@@ -252,7 +254,7 @@ app = FastAPI(title="Vietnamese Video Dubber", lifespan=_lifespan, dependencies=
 def _enqueue_job(job_id: str, front: bool = False) -> None:
     """Queue a job once (a double click must not run it twice); front = next to run, for [resume]."""
     with QUEUE_LOCK:
-        if job_id in QUEUE_PENDING or job_id == QUEUE_RUNNING:
+        if job_id in QUEUE_PENDING:  # QUEUE_RUNNING may still name it for a moment after its run ended: queue it
             return
         QUEUE_PENDING.insert(0, job_id) if front else QUEUE_PENDING.append(job_id)
         QUEUE_COND.notify()
@@ -269,6 +271,7 @@ def _queue_position(job_id: str) -> int | None:
 
 def _delete_job(job_id: str) -> bool:
     job_dir = None
+    _BURNS.pop(job_id, None)
     with JOBS_LOCK:
         job = JOBS.pop(job_id, None)
     if job:
@@ -434,7 +437,7 @@ def _load_cloned_voices() -> dict[str, str]:
 
 
 def _save_cloned_voices_index(index: dict[str, str]) -> None:
-    _CLONED_VOICES_INDEX.write_text(json.dumps(index, ensure_ascii=False, indent=2), encoding="utf-8")
+    _write_json(_CLONED_VOICES_INDEX, index, indent=2)
 
 
 def _resolve_clone_ref_path(name: str) -> str | None:
@@ -786,6 +789,10 @@ def create_job(
             with input_path.open("wb") as out:
                 shutil.copyfileobj(file.file, out, 1024 * 1024)
             source_title = Path(file.filename or "input").stem
+            # Transform and trim re-encode the picture; every other job copies it into an MP4 as it is.
+            if job_mode != "transform" and not trim_start and not trim_end and not fits_mp4(input_path):
+                raise HTTPException(status_code=400, detail=(
+                    "Video này không ghép được vào MP4 (vd. WebM VP8) hoặc file bị hỏng. Đổi sang MP4 rồi thử lại."))
         if has_srt:
             (job_dir / "vi.srt").write_text(write_srt(srt_blocks), encoding="utf-8")
         if clone_upload:
@@ -897,15 +904,18 @@ def _export_all(todo: list[tuple[JobState, str, Path]]) -> None:
     folders = set()
     try:
         for job, kind, path in todo:
-            dest, new = _export_output(job, kind, path)
+            try:
+                dest, new = _export_output(job, kind, path)
+            except Exception as exc:  # one video that can't be copied must not hold back the others
+                with _EXPORT_LOCK:
+                    _EXPORT["done"] += 1
+                    _EXPORT["error"] = f"{_file_stem(job, path)}: {exc}"
+                continue
             folders.add(str(dest.parent))
             with _EXPORT_LOCK:
                 _EXPORT["done"] += 1
                 _EXPORT["copied" if new else "skipped"] += 1
                 _EXPORT["folders"] = sorted(folders)
-    except Exception as exc:  # e.g. disk full: the UI shows it instead of a bar stuck forever
-        with _EXPORT_LOCK:
-            _EXPORT["error"] = str(exc)
     finally:
         with _EXPORT_LOCK:
             _EXPORT["running"] = False
@@ -924,7 +934,7 @@ def download_all():
         raw_path = job.files.get("output_burned_video") or job.files.get("output_dubbed_video")
         if not raw_path or not Path(raw_path).is_file():
             continue
-        stem = job.options.get("original_stem", Path(raw_path).stem)
+        stem = _file_stem(job, Path(raw_path))
         suffix = "_vi_dub" if job.options.get("dub") == "true" else "_vi_burned"
         entries.append((job.id, stem + suffix, Path(raw_path)))
 
@@ -1013,8 +1023,7 @@ def retry_errors():
     with JOBS_LOCK:
         failed = sorted((j for j in JOBS.values() if j.status == "error"), key=lambda j: j.created_at)
         for job in failed:
-            job.status, job.step, job.error = "queued", "Waiting", None
-            job.updated_at = time.time()
+            _requeue(job)
     _save_jobs()
     for job in failed:
         _enqueue_job(job.id)
@@ -1036,22 +1045,19 @@ def pause_job(job_id: str):
     status = _job_status(job_id)
     if status is None:
         raise HTTPException(status_code=404, detail="Job not found")
-    if status == "paused":
-        return {"ok": True, "status": "paused"}
     with QUEUE_LOCK:
-        if job_id in QUEUE_PENDING:
+        waiting = job_id in QUEUE_PENDING
+        if waiting:
             QUEUE_PENDING.remove(job_id)
     with JOBS_LOCK:
-        job = JOBS[job_id]
-        if job.status == "running":
-            job.pause_requested = True
-            job.updated_at = time.time()
-            status = "running"
-        else:
-            job.status = "paused"
-            job.step = "Paused"
-            job.updated_at = time.time()
-            status = "paused"
+        job = JOBS.get(job_id)
+        if not job:
+            raise HTTPException(status_code=404, detail="Job not found")
+        if waiting:
+            job.status, job.step, job.updated_at = "paused", "Paused", time.time()
+        elif job.status in {"queued", "running"}:  # queued but not waiting: the worker is just picking it up
+            job.pause_requested, job.updated_at = True, time.time()
+        status = job.status  # done / failed in the meantime: stays as it is
     _save_jobs()
     return {"ok": True, "status": status}
 
@@ -1147,7 +1153,7 @@ def save_subtitles(job_id: str, texts: list[str] = Body(..., embed=True), title:
         if job.status in {"queued", "running"}:
             raise HTTPException(status_code=409, detail="Job đang chạy hoặc đang chờ; dừng nó trước khi sửa phụ đề.")
         vi_srt.write_text(write_srt([SubtitleBlock(b.index, b.start, b.end, t) for b, t in zip(blocks, texts)]), encoding="utf-8")
-        if job.status in {"done", "error"}:  # render again: drop every output built from the old subtitles
+        if not job.options.get("review_pending"):  # past the review stop: drop every output built from the old subtitles
             _drop_outputs(job)
         if title is not None and _title_bar_on(job.options):
             if title:
@@ -1156,9 +1162,7 @@ def save_subtitles(job_id: str, texts: list[str] = Body(..., embed=True), title:
                 job.options.pop("title_vi", None)
         job.options.pop("review_pending", None)
         job.options["reviewed"] = "true"
-        job.status, job.step, job.error, job.progress = "queued", "Waiting", None, 0
-        job.pause_requested = False
-        job.updated_at = time.time()
+        _requeue(job)
     _save_jobs()
     _enqueue_job(job_id)
     return {"ok": True, "status": "queued"}
@@ -1171,6 +1175,13 @@ def _job_folder(job: JobState) -> Path:
     return Path(job.files["input"]).parent if job.files.get("input") else _JOBS_DIR / job.id
 
 
+def _requeue(job: JobState) -> None:
+    """Back to waiting, as if new. Call under JOBS_LOCK, then _save_jobs() and _enqueue_job()."""
+    job.status, job.step, job.error, job.progress = "queued", "Waiting", None, 0
+    job.pause_requested = False
+    job.updated_at = time.time()
+
+
 def _drop_outputs(job: JobState) -> None:
     """Delete the output videos so the next run renders them again; every earlier step is skipped by its existing
     file and the TTS cache re-voices only changed lines. Call under JOBS_LOCK."""
@@ -1181,6 +1192,7 @@ def _drop_outputs(job: JobState) -> None:
     for key in ("cut_start", "cut_end", "cut_pending"):  # the new render is the whole video again
         job.options.pop(key, None)
     job.options["redub"] = "true"  # no stats.json row: the timings would not be a full run
+    job.options["picture_stale"] = "true"  # a background burn still running would put the old picture back
 
 
 @app.post("/api/jobs/{job_id}/rebuild")
@@ -1193,9 +1205,7 @@ def rebuild_job(job_id: str):
         if job.status != "done":
             raise HTTPException(status_code=409, detail="Chỉ làm lại được job đã xong.")
         _drop_outputs(job)
-        job.status, job.step, job.error, job.progress = "queued", "Waiting", None, 0
-        job.pause_requested = False
-        job.updated_at = time.time()
+        _requeue(job)
     _save_jobs()
     _enqueue_job(job_id)
     return {"ok": True, "status": "queued"}
@@ -1366,10 +1376,10 @@ def save_layout(job_id: str, title: list | None = Body(None), credit: list | Non
             else:
                 job.options.pop(key, None)
         rerender = job.status == "done"
-        if rerender:
+        if not job.options.get("review_pending"):  # a paused or failed job may have its picture burned already
             _drop_outputs(job)
-            job.status, job.step, job.error, job.progress = "queued", "Waiting", None, 0
-            job.pause_requested = False
+        if rerender:
+            _requeue(job)
         job.updated_at = time.time()
     _save_jobs()
     if rerender:
@@ -1409,9 +1419,7 @@ def cut_outputs(job_id: str, start: str = Body(""), end: str = Body("")):
         if job.status != "done":
             raise HTTPException(status_code=409, detail="Chỉ cắt được video của job đã xong.")
         job.options.update(cut_start=start, cut_end=end, cut_pending="true")
-        job.status, job.step, job.progress = "queued", "Waiting", 0
-        job.pause_requested = False
-        job.updated_at = time.time()
+        _requeue(job)
     _save_jobs()
     _enqueue_job(job_id)
     return {"ok": True, "status": "queued"}
@@ -1431,8 +1439,15 @@ def download(job_id: str, kind: str):
     return FileResponse(path, filename=_download_name(job, kind, path))
 
 
+def _file_stem(job: JobState, path: Path) -> str:
+    """The video title as a file name: no folders, and short enough for the 255-byte limit with our suffixes added
+    (a Japanese or Chinese character takes 3 bytes)."""
+    stem = (job.options.get("original_stem") or path.stem).replace("/", "-")
+    return stem.encode()[:200].decode(errors="ignore")
+
+
 def _download_name(job: JobState, kind: str, path: Path) -> str:
-    original_stem = job.options.get("original_stem", path.stem)
+    original_stem = _file_stem(job, path)
     download_names = {
         "output_burned_video": f"{original_stem}_vi_burned.mp4",
         "output_dubbed_video": f"{original_stem}_vi_dub.mp4",
@@ -1442,7 +1457,7 @@ def _download_name(job: JobState, kind: str, path: Path) -> str:
         "audio": f"{original_stem}_audio.wav",
         "input": path.name,
     }
-    return download_names.get(kind, path.name).replace("/", "-")
+    return download_names.get(kind, path.name)
 
 
 @app.post("/api/jobs/{job_id}/export/{kind}")
@@ -1479,7 +1494,11 @@ def _export_output(job: JobState, kind: str, path: Path) -> tuple[Path, bool]:
         # Safe because outputs are never rewritten in place: a re-render deletes them, a cut renames over them.
         os.link(path, dest)
     except OSError:  # another disk (EXDEV) or a filesystem without hard links
-        shutil.copy2(path, dest)
+        try:
+            shutil.copy2(path, dest)
+        except OSError:  # disk full: no cut-off video in Downloads
+            dest.unlink(missing_ok=True)
+            raise
     with JOBS_LOCK:
         job.options[f"exported_{kind}"] = str(dest)
     return dest, True
@@ -1570,8 +1589,7 @@ def _run_job(job_id: str) -> None:
     _log(job_id, "options: " + ", ".join(f"{k}={v}" for k, v in sorted(opts.items()) if v not in ("", None)))
     try:
         with JOBS_LOCK:
-            JOBS[job_id].status = "running"
-            JOBS[job_id].pause_requested = False
+            JOBS[job_id].status = "running"  # pause_requested stays: a pause can come in just before this
             JOBS[job_id].current_output = ""  # left by an earlier run; may be a finished, hand-edited vi.srt
 
         if opts.get("cut_pending") == "true":  # POST /cut on a finished job: only its outputs change
@@ -1746,12 +1764,14 @@ def _run_job(job_id: str) -> None:
                 state = _begin_step(job_id, "Translating subtitles to Vietnamese", 65, vi_srt)
                 if state is None:
                     translator = _make_translator(opts)
+                    translator.partial = job_dir / "vi.partial.json"
                     vi_blocks = translator.translate_blocks(
                         original_blocks, source_lang=opts.get("source_lang", "en"), target_lang=opts["target_lang"]
                     )
                     if translator.warnings:
                         _set_job(job_id, translation_warnings=list(translator.warnings))
                     vi_srt.write_text(write_srt(vi_blocks), encoding="utf-8")
+                    translator.partial.unlink(missing_ok=True)
                     subtitle_for_export = vi_srt
                     _add_file(job_id, "vi_srt", vi_srt)
                 elif state in ("pause", "cancel"):
@@ -1783,6 +1803,12 @@ def _run_job(job_id: str) -> None:
         cover = float(opts.get("cover_bottom", 0))
         credit = {**_credit_args(opts), **_vertical_args(opts), **_title_bar_args(job_id, opts), **_layout_args(opts)}  # every look kwarg past flip/cover
         burn_thread, burn_errors = None, []
+        if old_burn := _BURNS.pop(job_id, None):  # left running when this job was paused or failed
+            old_burn.join()
+        if opts.pop("picture_stale", None):  # the subtitles or positions changed since that picture was burned
+            burned_video_only.unlink(missing_ok=True)
+            with JOBS_LOCK:
+                JOBS[job_id].options.pop("picture_stale", None)
         if burn and dub and not output_burned_video.exists() and not burned_video_only.exists():
             # The burn doesn't need the dub audio: encode the picture now, in parallel with TTS, and
             # stream-copy the dub audio in afterwards. Hides most of the burn time behind the dub step.
@@ -1792,7 +1818,7 @@ def _run_job(job_id: str) -> None:
                 except Exception as exc:
                     burn_errors.append(exc)
 
-            burn_thread = threading.Thread(target=_burn_video_only, daemon=True)
+            burn_thread = _BURNS[job_id] = threading.Thread(target=_burn_video_only, daemon=True)
             burn_thread.start()
 
         state = _begin_step(job_id, "Muxing soft subtitles", 80, output_video)
@@ -1834,6 +1860,7 @@ def _run_job(job_id: str) -> None:
                 if dub and output_dubbed_video.exists():
                     if burn_thread is not None:
                         burn_thread.join()
+                        _BURNS.pop(job_id, None)
                         if burn_errors:
                             raise burn_errors[0]
                     if not burned_video_only.exists():  # resumed job: the background burn never ran

@@ -210,6 +210,18 @@ def has_audio(path: Path) -> bool:
     return any(s.get("codec_type") == "audio" for s in probe_media(path).get("streams", []))
 
 
+def fits_mp4(video_path: Path) -> bool:
+    """Whether picture and sound can be copied into an MP4 (VP8 can't): tries it on the first second."""
+    test = video_path.with_name("mp4_check.mp4")
+    try:
+        run_command(["ffmpeg", "-y", "-i", str(video_path), "-t", "1", "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", str(test)])
+        return True
+    except MediaToolError:
+        return False
+    finally:
+        test.unlink(missing_ok=True)
+
+
 def extract_audio(video_path: Path, output_audio_path: Path, sample_rate: int = 16000, channels: int = 1) -> Path:
     require_tool("ffmpeg")
     output_audio_path.parent.mkdir(parents=True, exist_ok=True)
@@ -218,6 +230,8 @@ def extract_audio(video_path: Path, output_audio_path: Path, sample_rate: int = 
         "-y",
         "-i", str(video_path),
         "-vn",
+        # A WAV has no timestamps: sound that starts late or overlaps itself would shift every subtitle.
+        "-af", "aresample=async=1:first_pts=0",
         "-ac", str(channels),
         "-ar", str(sample_rate),
         "-c:a", "pcm_s16le",
@@ -300,8 +314,10 @@ def _run_encode(pre: list[str], post: list[str]) -> None:
 
 
 def _filter_path(path: Path) -> str:
-    """A file path quoted for an ffmpeg filter option (Windows backslashes, ':' and "'" escaped)."""
-    return "'" + str(path).replace("\\", "/").replace(":", "\\:").replace("'", "\\'") + "'"
+    """A file path quoted for an ffmpeg filter option (Windows backslashes, ':' and "'" escaped). ffmpeg unquotes
+    twice, the graph then the option, and nothing can be escaped inside '…': a quote has to close it and reopen."""
+    option = str(path).replace("\\", "/").replace(":", "\\:").replace("'", "\\'")
+    return "'" + option.replace("'", "'\\''") + "'"
 
 
 # "Cre:" overlay looks: position -> drawtext x/y, style -> colour/border args ({a} = opacity 0-1), font -> fontconfig pattern.

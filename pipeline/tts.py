@@ -524,7 +524,8 @@ def _mux_dub_audio(
         if background_audio:
             inputs += ["-i", str(background_audio)]
         graph = (
-            f"[{2 if background_audio else 0}:a]volume={bg_vol:.3f}[bg];"
+            # aresample: amix starts at its first input's first sample, so a track that starts late delayed the voice
+            f"[{2 if background_audio else 0}:a]aresample=async=1:first_pts=0,volume={bg_vol:.3f}[bg];"
             f"[1:a]volume={vc_vol:.3f}[vc];"
             f"[bg][vc]amix=inputs=2:duration=first:dropout_transition=0"
         )

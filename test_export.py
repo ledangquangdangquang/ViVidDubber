@@ -79,7 +79,34 @@ def test_same_title_keeps_both_videos():
         assert {p.read_bytes() for p in (root / "Downloads").rglob("*.mp4")} == {b"one again", b"other"}
 
 
+def test_one_bad_video_does_not_stop_the_rest():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        os.environ["HOME"] = str(root)
+        app.JOBS.clear()
+        for jid, stem in (("long", "あ" * 95), ("bad", "bad"), ("fine", "fine/1")):  # 95 x 3 bytes: over the 255 limit
+            path = root / f"{jid}.mp4"
+            path.write_bytes(jid.encode())
+            app.JOBS[jid] = app.JobState(id=jid, status="done", files={"output_burned_video": str(path)}, options={"original_stem": stem})
+        real = app._export_output
+
+        def export(job, kind, path):
+            if job.id == "bad":
+                raise OSError("disk says no")
+            return real(job, kind, path)
+
+        app._export_output = export
+        try:
+            result = _export()
+        finally:
+            app._export_output = real
+        assert (result["done"], result["copied"], result["error"]) == (3, 2, "bad: disk says no"), result
+        assert {p.read_bytes() for p in (root / "Downloads").rglob("*.mp4")} == {b"long", b"fine"}
+        app.JOBS.clear()
+
+
 if __name__ == "__main__":
+    test_one_bad_video_does_not_stop_the_rest()
     test_export_done()
     test_same_title_keeps_both_videos()
     print("ok")

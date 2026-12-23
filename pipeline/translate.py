@@ -33,18 +33,35 @@ def _translate_blocks(
     order = list(range(len(blocks)))
     if getattr(translator, "sort_by_length", True):
         order.sort(key=lambda i: len(blocks[i].text))
+    # Batches already translated by a run that failed later (plan limit, network): [texts, translations] rows.
+    partial = getattr(translator, "partial", None)
+    try:
+        rows = json.loads(partial.read_text(encoding="utf-8")) if partial else []
+    except (OSError, ValueError):
+        rows = []
+    known = {tuple(source): out for source, out in rows}
+    previous = getattr(translator, "previous", None)
     translated: list[SubtitleBlock | None] = [None] * len(blocks)
     failed: list[int] = []
     for start in range(0, len(order), batch_size):
         idxs = order[start : start + batch_size]
         texts = [blocks[i].text for i in idxs]
-        translated_texts = translator._translate_texts(texts, source_lang, target_lang)
-        if len(translated_texts) != len(idxs):
-            # Count mismatch means alignment is unknown: redo every line on its own.
-            translated_texts = []
-            for text in texts:
-                single = translator._translate_texts([text], source_lang, target_lang)
-                translated_texts.append(single[0] if len(single) == 1 else "")
+        translated_texts = known.get(tuple(texts))
+        if translated_texts is None:
+            translated_texts = translator._translate_texts(texts, source_lang, target_lang)
+            if len(translated_texts) != len(idxs):
+                # Count mismatch means alignment is unknown: redo every line on its own.
+                translated_texts = []
+                for text in texts:
+                    single = translator._translate_texts([text], source_lang, target_lang)
+                    translated_texts.append(single[0] if len(single) == 1 else "")
+            if partial:
+                rows.append([texts, translated_texts])
+                tmp = partial.with_suffix(".tmp")
+                tmp.write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
+                os.replace(tmp, partial)
+        if previous is not None:
+            previous += [list(pair) for pair in zip(texts, translated_texts)]
         for i, text in zip(idxs, translated_texts):
             block = blocks[i]
             ok = bool(text and text.strip())
@@ -282,7 +299,7 @@ class ClaudeTranslator(_BatchTranslator):
         if not claude_ready():
             raise TranslationError(CLAUDE_NOT_READY)
         self.warnings = []
-        self.previous: list[list[str]] = []  # [source, translation] of this video's lines so far
+        self.previous: list[list[str]] = []  # [source, translation] of this video's lines so far, see _translate_blocks
 
     def _translate_texts(self, texts: list[str], source_lang: str, target_lang: str) -> list[str]:
         # The CLI checks the reply against the schema and has the model redo it, so the line count holds.
@@ -321,9 +338,7 @@ class ClaudeTranslator(_BatchTranslator):
         try:
             data = json.loads(result.stdout)
             if not data["is_error"]:
-                lines = data["structured_output"]["lines"]
-                self.previous += [list(pair) for pair in zip(texts, lines)]
-                return lines
+                return data["structured_output"]["lines"]
             detail = data.get("result") or data.get("subtype")  # e.g. the plan's usage limit and its reset time
         except (ValueError, KeyError, TypeError):
             detail = result.stderr.strip() or result.stdout.strip()
@@ -422,7 +437,7 @@ class HuggingFaceTranslator(_BatchTranslator):
                 cls._model = None  # drop the old one before loading the new
                 cls._tokenizer = AutoTokenizer.from_pretrained(self.repo)
                 load_kwargs = {"dtype": torch.float16}
-                if self.quant == "4bit" and torch.cuda.is_available():
+                if self.quant == "4bit" and device != "cpu" and torch.cuda.is_available():
                     try:
                         from transformers import BitsAndBytesConfig
                         load_kwargs = {

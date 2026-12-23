@@ -165,7 +165,65 @@ def test_claude_uses_the_plan_and_reports_errors():
         os.environ.update(real_env)
 
 
+def test_failed_run_keeps_its_finished_batches():
+    import tempfile
+    from pathlib import Path
+    from pipeline.translate import _BatchTranslator, TranslationError
+
+    class Flaky(_BatchTranslator):
+        sort_by_length, batch_size, fail_on = False, 2, None
+
+        def __init__(self, partial):
+            self.partial, self.previous, self.sent = partial, [], []
+
+        def _translate_texts(self, texts, source_lang, target_lang):
+            if self.fail_on in texts:
+                raise TranslationError("usage limit reached")
+            self.sent += texts
+            return [t.upper() for t in texts]
+
+    with tempfile.TemporaryDirectory() as d:
+        partial, blocks = Path(d) / "vi.partial.json", _blocks("a", "b", "c", "d", "e")
+        first = Flaky(partial)
+        first.fail_on = "e"
+        try:
+            first.translate_blocks(blocks)
+            raise AssertionError("expected TranslationError")
+        except TranslationError:
+            pass
+        second = Flaky(partial)
+        assert [b.text for b in second.translate_blocks(blocks)] == ["A", "B", "C", "D", "E"]
+        assert second.sent == ["e"]  # only what was missing
+        assert second.previous[:2] == [["a", "A"], ["b", "B"]]  # still context for the next batch
+        partial.write_text("[[", encoding="utf-8")  # cut off by a power loss: start over
+        assert len(Flaky(partial).translate_blocks(blocks)) == 5
+
+
+def test_cpu_translator_stays_off_the_gpu():
+    import types
+    import torch
+    import transformers
+    from pipeline.translate import HuggingFaceTranslator
+
+    class Local(HuggingFaceTranslator):  # own model slot, so the shared one is untouched
+        pass
+
+    got = {}
+    model = types.SimpleNamespace(to=lambda device: got.update(device=device))
+    real = transformers.AutoModelForCausalLM, transformers.AutoTokenizer, torch.cuda.is_available
+    transformers.AutoModelForCausalLM = types.SimpleNamespace(from_pretrained=lambda repo, **kw: got.update(kw) or model)
+    transformers.AutoTokenizer = types.SimpleNamespace(from_pretrained=lambda repo: None)
+    torch.cuda.is_available = lambda: True
+    try:
+        Local(device="cpu")._lazy_load()
+    finally:
+        transformers.AutoModelForCausalLM, transformers.AutoTokenizer, torch.cuda.is_available = real
+    assert got["device"] == "cpu" and "quantization_config" not in got, got
+
+
 if __name__ == "__main__":
+    test_failed_run_keeps_its_finished_batches()
+    test_cpu_translator_stays_off_the_gpu()
     test_claude_uses_the_plan_and_reports_errors()
     test_google_merged_lines_are_redone_one_by_one()
     test_gemini_falls_back_when_overloaded()

@@ -96,10 +96,11 @@ def test_sponsorblock_error_keeps_the_video():
 
 def test_resync_drops_audio_squeezed_onto_a_cut():
     import subprocess
-    from pipeline.media import _resync_audio, extract_audio
+    from pipeline.media import _resync_audio
 
-    def seconds(video):
-        return extract_audio(video, video.with_suffix(".wav")).stat().st_size / 32000
+    def seconds(video):  # decoded as a player does; extract_audio would already repair the timing
+        return len(subprocess.run(["ffmpeg", "-v", "error", "-i", str(video), "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "-"],
+                                  check=True, capture_output=True).stdout) / 32000
 
     with tempfile.TemporaryDirectory() as d:
         src, cut = Path(d) / "src.mp4", Path(d) / "cut.mp4"

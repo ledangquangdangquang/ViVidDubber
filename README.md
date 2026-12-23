@@ -190,7 +190,7 @@ claude auth login
 uv run python app.py
 ```
 
-Without the `claude` command or a subscription login the UI greys out the option. `ANTHROPIC_*` variables are not passed to the CLI, so a key in your shell is never billed. Translating counts towards your plan's usage limit; when the limit is reached the job fails with Claude's message, and `↻ retry failed` picks it up later. If you turned on paid extra usage in your Claude account, Claude may keep going on that past the limit. The model is Sonnet, ~60 lines per request. It reasons before translating: it works out misheard words, names, pronouns and jokes from the surrounding lines (a 43-line video: ~30 s). Each request also carries the last 120 translated lines, so names, terms and the way the speaker says "I" and "you" stay the same through a long video.
+Without the `claude` command or a subscription login the UI greys out the option. `ANTHROPIC_*` variables are not passed to the CLI, so a key in your shell is never billed. Translating counts towards your plan's usage limit; when the limit is reached the job fails with Claude's message, and `↻ retry failed` later continues with the lines not translated yet. If you turned on paid extra usage in your Claude account, Claude may keep going on that past the limit. The model is Sonnet, ~60 lines per request. It reasons before translating: it works out misheard words, names, pronouns and jokes from the surrounding lines (a 43-line video: ~30 s). Each request also carries the last 120 translated lines, so names, terms and the way the speaker says "I" and "you" stay the same through a long video.
 
 ### Hy-MT2-1.8B
 

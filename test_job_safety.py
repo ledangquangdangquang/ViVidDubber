@@ -1,4 +1,5 @@
 """Self-check: nothing loses a finished video or trusts a half-written one. Run: python test_job_safety.py"""
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -82,15 +83,21 @@ def test_rejected_form_leaves_no_folder():
     with tempfile.TemporaryDirectory() as d:
         root = _sandbox(d)
         client = TestClient(app.app, base_url="http://localhost")
-        video = {"file": ("v.mp4", b"123")}
+        clip = root.parent / f"{root.name}.mp4"
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "color=s=64x64:d=1", str(clip)], check=True)
+        data = clip.read_bytes()
+        clip.unlink()
+        video = {"file": ("v.mp4", data)}
         before = set(root.iterdir())
         assert client.post("/api/jobs", files=video, data={"job_mode": "transform"}).status_code == 400
         assert client.post("/api/jobs", files=video, data={"job_mode": "srt"}).status_code == 400
         assert client.post("/api/jobs", files={**video, "music_file": ("m.mp3", b"junk")}).status_code == 400
+        # fails now, not after Whisper and the translation
+        assert client.post("/api/jobs", files={"file": ("v.webm", b"junk")}).status_code == 400
         assert set(root.iterdir()) == before
         texts = '[{"text": "hi", "x": 0.1, "y": 0.1}]'  # free text alone is something to burn
         ok = client.post("/api/jobs", files=video, data={"job_mode": "transform", "layout_texts": texts})
-        assert ok.status_code == 200 and (root / ok.json()["id"] / "input.mp4").read_bytes() == b"123"
+        assert ok.status_code == 200 and (root / ok.json()["id"] / "input.mp4").read_bytes() == data
         srt = client.post("/api/jobs", files={**video, "srt_file": ("s.srt", SRT.encode())}, data={"job_mode": "srt"})
         assert "xin chào" in (root / srt.json()["id"] / "vi.srt").read_text(encoding="utf-8")
         app.JOBS.clear()
