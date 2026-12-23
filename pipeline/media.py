@@ -91,6 +91,15 @@ def resolve_video_urls(url: str) -> list[tuple[str, str, str]]:
     return [(url, info.get("title") or "Untitled", _channel(info))]
 
 
+def _resync_audio(path: Path) -> None:
+    """Rebuild the sound on its own timestamps. A stream-copied sponsor cut leaves the sponsor's last seconds of
+    audio squeezed onto the join: decoded, they play in full and push everything after the cut late."""
+    fixed = path.with_name("resynced.mp4")
+    run_command(["ffmpeg", "-y", "-i", str(path), "-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy",
+                 "-af", "aresample=async=1:first_pts=0", "-c:a", "aac", "-b:a", "192k", str(fixed)])
+    os.replace(fixed, path)
+
+
 SPONSOR_PPS = [
     {"key": "SponsorBlock", "categories": ["sponsor"]},
     {"key": "ModifyChapters", "remove_sponsor_segments": ["sponsor"]},
@@ -160,6 +169,8 @@ def download_video(url: str, job_dir: Path, preferred_height: int = 1080, sub_la
     files = sorted(p for p in job_dir.glob("input.*") if p.suffix not in (".part", ".ytdl"))
     if not files:
         raise MediaToolError(f"No video downloaded from {url}")
+    if skip_sponsors and has_audio(files[0]):
+        _resync_audio(files[0])
     return files[0], title, _channel(video)
 
 

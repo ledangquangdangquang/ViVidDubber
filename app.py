@@ -41,7 +41,10 @@ from pipeline.separate import separate_background
 from pipeline.subtitle import SubtitleBlock, parse_srt, split_for_display, srt_time_to_seconds, write_srt
 from pipeline.transcribe import FasterWhisperTranscriber, regroup_cues
 from pipeline.title_bar import TITLE_TOP, render_title_bar
-from pipeline.translate import EnViT5Translator, GeminiTranslator, GoogleTranslator, HuggingFaceTranslator
+from pipeline.translate import (
+    CLAUDE_NOT_READY, ClaudeTranslator, EnViT5Translator, GeminiTranslator, GoogleTranslator, HuggingFaceTranslator,
+    claude_ready,
+)
 from pipeline.tts import DUB_PHASES, EdgeTTSEngine, VieNeuTTS, create_vietnamese_dub
 
 PREVIEW_TEXT = "Xin chào, đây là bản nghe thử giọng đọc tiếng Việt."
@@ -513,8 +516,9 @@ def favicon_badge_svg():
 def config():
     return {
         "ok": True,
-        "translation_providers": ["google", "gemini", "huggingface", "envit5"],
+        "translation_providers": ["google", "gemini", "claude", "huggingface", "envit5"],
         "gemini_key": bool(os.environ.get("GEMINI_API_KEY")),
+        "claude_ready": claude_ready(),
     }
 
 
@@ -706,10 +710,12 @@ def create_job(
         raise HTTPException(status_code=400, detail="Unsupported subtitle export mode.")
     if job_mode not in {"full", "transform", "srt"}:
         raise HTTPException(status_code=400, detail="Unsupported job mode.")
-    if translation_provider not in {"google", "gemini", "envit5", "huggingface"}:
+    if translation_provider not in {"google", "gemini", "claude", "envit5", "huggingface"}:
         raise HTTPException(status_code=400, detail="Unsupported translation provider.")
     if translation_provider == "gemini" and not os.environ.get("GEMINI_API_KEY"):
         raise HTTPException(status_code=400, detail="Chưa có GEMINI_API_KEY: đặt biến môi trường rồi khởi động lại server.")
+    if translation_provider == "claude" and not claude_ready():
+        raise HTTPException(status_code=400, detail=CLAUDE_NOT_READY)
     if video_height not in {360, 480, 720, 1080}:
         raise HTTPException(status_code=400, detail="Unsupported video resolution.")
     if source_lang not in {"en", "zh", "ja"}:
@@ -1513,6 +1519,8 @@ def _make_translator(opts: dict):
         return EnViT5Translator(device=opts.get("translate_device", "cpu"))
     if provider == "gemini":
         return GeminiTranslator()
+    if provider == "claude":
+        return ClaudeTranslator()
     if provider == "huggingface":
         return HuggingFaceTranslator(device=opts.get("translate_device", "cpu"))
     return GoogleTranslator()

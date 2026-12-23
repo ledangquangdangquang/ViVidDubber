@@ -27,7 +27,7 @@ video -> (optional cut) -> audio -> subtitles (Whisper) -> translate to Vietname
 ## Features
 
 - **Speech-to-text**: Faster-Whisper on GPU (falls back to CPU), source language English, Chinese or Japanese.
-- **Translation**: HuggingFace Hy-MT2-1.8B (offline, 4-bit, default), Google Translate (online, free), Gemini API (online, your own key), or EnViT5 (offline, English only).
+- **Translation**: HuggingFace Hy-MT2-1.8B (offline, 4-bit, default), Google Translate (online, free), Gemini API (online, your own key), Claude (online, your Claude Pro/Max plan, no API key), or EnViT5 (offline, English only).
 - **Voice-over**: VieNeu-TTS v3 Turbo (offline, 23 Vietnamese voices, voice cloning, default) or Edge-TTS (online, 2 voices). Clips are fitted to the subtitle timing automatically.
 - **Fix the translation**: tick *stop after translating* and the job waits after translation; `[edit subs]` opens every line next to the original, saving continues to the voice-over. Works on finished jobs too: only the edited lines are voiced again. The editor flags lines to check (untranslated, a dropped number, a name kept in one line but changed in another, the same source line translated two ways, too many characters for the time slot) and can show only those.
 - **Keep the music**: optional vocal removal (Demucs `htdemucs`, ~80 MB model, fits a 4 GB GPU) drops the original voice and keeps the music/effects under the Vietnamese voice-over.
@@ -145,22 +145,22 @@ Each model gets its own `models--<org>--<name>/` folder, e.g. `models--Systran--
 
 | Language | Whisper | Translation |
 |---|---|---|
-| English (default) | ✔ | Hy-MT2, Google, Gemini, EnViT5 |
-| Chinese | ✔ | Hy-MT2, Google, Gemini |
-| Japanese | ✔ | Hy-MT2, Google, Gemini |
+| English (default) | ✔ | Hy-MT2, Google, Gemini, Claude, EnViT5 |
+| Chinese | ✔ | Hy-MT2, Google, Gemini, Claude |
+| Japanese | ✔ | Hy-MT2, Google, Gemini, Claude |
 
 For Chinese and Japanese, Whisper gets a punctuation prompt on every 30 s window (without it, it drops all punctuation and writes Traditional Chinese), and sentences are cut at `。？！` with shorter length limits. EnViT5 only translates from English; the UI disables it for other languages.
 
 ## Translation models — which one?
 
-| | Hy-MT2-1.8B (default) | Google Translate | Gemini API | EnViT5 |
-|---|---|---|---|---|
-| **API key** | None | None | `GEMINI_API_KEY` | None |
-| **Internet while running** | No | Yes | Yes | No |
-| **Download size** | ~3.5 GB | 0 | 0 | ~2.1 GB |
-| **VRAM** | ~1.2 GB (4-bit) | — | — | GPU optional |
-| **Quality** | Best | Good | Context-aware | OK |
-| **Source languages** | EN, ZH, JA | EN, ZH, JA | EN, ZH, JA | EN only |
+| | Hy-MT2-1.8B (default) | Google Translate | Gemini API | Claude (Pro/Max) | EnViT5 |
+|---|---|---|---|---|---|
+| **API key** | None | None | `GEMINI_API_KEY` | None (Claude Code login) | None |
+| **Internet while running** | No | Yes | Yes | Yes | No |
+| **Download size** | ~3.5 GB | 0 | 0 | 0 | ~2.1 GB |
+| **VRAM** | ~1.2 GB (4-bit) | — | — | — | GPU optional |
+| **Quality** | Best | Good | Context-aware | Context-aware | OK |
+| **Source languages** | EN, ZH, JA | EN, ZH, JA | EN, ZH, JA | EN, ZH, JA | EN only |
 
 The offline translator stays loaded between jobs, so only the first job pays the load time.
 
@@ -180,6 +180,17 @@ Without the key the UI greys out the Gemini option. Lines go out ~60 per request
 | `GEMINI_MODEL` | `gemini-flash-latest` | Any `generateContent` model, e.g. `gemini-flash-lite-latest` |
 | `GEMINI_FALLBACK_MODELS` | `gemini-flash-lite-latest` | Tried in turn when the main model is overloaded; unknown names are skipped |
 | `GEMINI_BATCH_SIZE` | `60` | Subtitle lines per request |
+
+### Claude (Pro/Max plan)
+
+Uses the [Claude Code](https://claude.com/claude-code) command line on this machine with your own Claude subscription; no API key. Install it, log in once, then start the server:
+
+```bash
+claude auth login
+uv run python app.py
+```
+
+Without the `claude` command or a subscription login the UI greys out the option. `ANTHROPIC_*` variables are not passed to the CLI, so a key in your shell is never billed. Translating counts towards your plan's usage limit; when the limit is reached the job fails with Claude's message, and `↻ retry failed` picks it up later. If you turned on paid extra usage in your Claude account, Claude may keep going on that past the limit. The model is Sonnet, ~60 lines per request. It reasons before translating: it works out misheard words, names, pronouns and jokes from the surrounding lines (a 43-line video: ~30 s). Each request also carries the last 120 translated lines, so names, terms and the way the speaker says "I" and "you" stay the same through a long video.
 
 ### Hy-MT2-1.8B
 

@@ -119,7 +119,54 @@ def test_google_merged_lines_are_redone_one_by_one():
         urllib.request.urlopen, time.sleep = real, real_sleep
 
 
+def test_claude_uses_the_plan_and_reports_errors():
+    import json, os, shutil, subprocess
+    from types import SimpleNamespace
+    from pipeline.translate import ClaudeTranslator, TranslationError, claude_ready
+
+    login = {"authMethod": "claude.ai", "subscriptionType": "pro"}
+    calls, prompts = [], []
+    limit = False
+
+    def fake_run(cmd, input, env, **kw):
+        assert "ANTHROPIC_API_KEY" not in env and "CLAUDE_CODE_USE_BEDROCK" not in env  # never the paid API
+        if cmd[1] == "auth":
+            return SimpleNamespace(stdout=json.dumps(login), stderr="")
+        lines = json.loads(input[input.rindex("\n["):])
+        prompts.append(input)
+        calls.append(lines)
+        reply = {"is_error": True, "result": "usage limit reached"} if limit else {
+            "is_error": False, "structured_output": {"lines": [l.upper() for l in lines]}}
+        return SimpleNamespace(stdout=json.dumps(reply), stderr="")
+
+    real_run, real_which, real_env = subprocess.run, shutil.which, dict(os.environ)
+    subprocess.run, shutil.which = fake_run, lambda name: "/bin/claude"
+    os.environ.update(ANTHROPIC_API_KEY="k", CLAUDE_CODE_USE_BEDROCK="1")
+    try:
+        tr = ClaudeTranslator()
+        out = tr.translate_blocks(_blocks("a much longer line", "hi", "yo"), batch_size=2)
+        assert [b.text for b in out] == ["A MUCH LONGER LINE", "HI", "YO"]
+        assert calls == [["a much longer line", "hi"], ["yo"]]  # file order, not length order
+        assert "already translated" not in prompts[0]
+        assert '["hi", "HI"]]' in prompts[1]  # the next batch sees the earlier lines with their translation
+        limit = True
+        try:
+            tr.translate_blocks(_blocks("x"))
+            raise AssertionError("expected TranslationError")
+        except TranslationError as e:
+            assert "usage limit reached" in str(e)
+        login = {"authMethod": "api_key"}
+        assert not claude_ready()
+        shutil.which = lambda name: None
+        assert not claude_ready()
+    finally:
+        subprocess.run, shutil.which = real_run, real_which
+        os.environ.clear()
+        os.environ.update(real_env)
+
+
 if __name__ == "__main__":
+    test_claude_uses_the_plan_and_reports_errors()
     test_google_merged_lines_are_redone_one_by_one()
     test_gemini_falls_back_when_overloaded()
     test_sorted_batches_keep_original_order()

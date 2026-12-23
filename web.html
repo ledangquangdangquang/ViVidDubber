@@ -738,6 +738,7 @@ details.more[open] > summary { margin-block-end: var(--space-sm); }
           <select id="translationProvider" name="translation_provider">
             <option value="google">Google Translate</option>
             <option value="gemini">Gemini API</option>
+            <option value="claude">Claude (Pro/Max)</option>
             <option value="huggingface" selected>Hy-MT2-1.8B</option>
             <option value="envit5">EnViT5 (EN)</option>
           </select>
@@ -1166,6 +1167,9 @@ const I18N = {
     note_gemini: 'Gemini online · free key at aistudio.google.com · ~60 lines per request',
     help_gemini_nokey: 'Gemini off: start the server with GEMINI_API_KEY=... uv run python app.py',
     note_google: 'Google Translate online · no setup · fast and accurate',
+    help_claude: 'Claude through the Claude Code CLI · uses your Pro/Max plan, no API key · translates with context',
+    note_claude: 'Claude online · counts towards your plan\'s usage limit · ~60 lines per request',
+    help_claude_off: 'Claude off: install Claude Code, run "claude auth login" with a Pro/Max account, then reload',
     help_envit5: 'EnViT5 offline · model downloads from HuggingFace on first run · GPU if available',
     note_envit5: 'EnViT5 local (Transformers) · GPU · offline once downloaded',
     help_hf: 'Hy-MT2-1.8B offline · model from HuggingFace · GPU if available',
@@ -1308,6 +1312,9 @@ const I18N = {
     note_gemini: 'Gemini online · key miễn phí ở aistudio.google.com · ~60 dòng mỗi request',
     help_gemini_nokey: 'Gemini đang tắt: chạy server bằng GEMINI_API_KEY=... uv run python app.py',
     note_google: 'Google Translate online · không cần cài đặt · nhanh, chính xác',
+    help_claude: 'Claude qua lệnh Claude Code · dùng gói Pro/Max của bạn, không cần API key · dịch theo ngữ cảnh',
+    note_claude: 'Claude online · tính vào hạn mức của gói · ~60 dòng mỗi request',
+    help_claude_off: 'Claude đang tắt: cài Claude Code, chạy "claude auth login" bằng tài khoản Pro/Max rồi tải lại trang',
     help_envit5: 'EnViT5 offline · tải model lần đầu từ HuggingFace · GPU nếu có',
     note_envit5: 'EnViT5 local (Transformers) · chạy GPU · offline sau khi tải model',
     help_hf: 'Hy-MT2-1.8B offline · tải model từ HuggingFace · GPU nếu có',
@@ -2702,7 +2709,7 @@ function renderDetails(job) {
   if (mode === 'full') {
     kv.push(['k_lang', t(`lang_${o.source_lang || 'en'}`)]);
     kv.push(['k_whisper', o.subtitle_source === 'youtube' ? 'uploader subtitles' : `${o.whisper_model || 'small'} · ${o.whisper_device_used || o.whisper_device || 'cpu'}`]);
-    const providers = { google: 'Google', gemini: 'Gemini', huggingface: 'Hy-MT2-1.8B', envit5: 'EnViT5' };
+    const providers = { google: 'Google', gemini: 'Gemini', claude: 'Claude', huggingface: 'Hy-MT2-1.8B', envit5: 'EnViT5' };
     kv.push(['k_translate', o.translate === 'false' ? t('v_off') : providers[o.translation_provider] || o.translation_provider || '—']);
   }
   if (mode !== 'transform') {
@@ -3251,10 +3258,13 @@ async function loadConfig() {
     const response = await fetch('/api/config');
     if (!response.ok) throw new Error('config');
     serverConfig = await response.json();
-    const geminiOption = translationProvider.querySelector('option[value="gemini"]');
-    geminiOption.disabled = !serverConfig.gemini_key;
-    geminiOption.title = serverConfig.gemini_key ? '' : t('help_gemini_nokey');
-    if (geminiOption.disabled && translationProvider.value === 'gemini') translationProvider.value = 'huggingface';
+    [['gemini', serverConfig.gemini_key, 'help_gemini_nokey'],
+     ['claude', serverConfig.claude_ready, 'help_claude_off']].forEach(([value, ready, why]) => {
+      const option = translationProvider.querySelector(`option[value="${value}"]`);
+      option.disabled = !ready;
+      option.title = ready ? '' : t(why);
+      if (!ready && translationProvider.value === value) translationProvider.value = 'huggingface';
+    });
     updateTranslationProviderUi();
     updateTtsProviderUi();
   } catch (_error) {
@@ -3267,6 +3277,7 @@ async function loadConfig() {
 const TRANSLATION_UI = {
   google: ['help_google', 'note_google', 'GOOGLE TRANSLATE'],
   gemini: ['help_gemini', 'note_gemini', 'GEMINI API'],
+  claude: ['help_claude', 'note_claude', 'CLAUDE'],
   envit5: ['help_envit5', 'note_envit5', 'ENVIT5 OFFLINE'],
   huggingface: ['help_hf', 'note_hf', 'HF MODEL'],
 };

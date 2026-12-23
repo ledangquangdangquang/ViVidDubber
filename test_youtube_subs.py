@@ -94,7 +94,26 @@ def test_sponsorblock_error_keeps_the_video():
             del sys.modules["yt_dlp"]
 
 
+def test_resync_drops_audio_squeezed_onto_a_cut():
+    import subprocess
+    from pipeline.media import _resync_audio, extract_audio
+
+    def seconds(video):
+        return extract_audio(video, video.with_suffix(".wav")).stat().st_size / 32000
+
+    with tempfile.TemporaryDirectory() as d:
+        src, cut = Path(d) / "src.mp4", Path(d) / "cut.mp4"
+        run = lambda *a: subprocess.run(["ffmpeg", "-y", "-v", "error", *a], check=True)
+        run("-f", "lavfi", "-i", "color=s=64x64:r=25:d=20", "-f", "lavfi", "-i", "sine=d=20", "-c:v", "libx264", "-c:a", "aac", str(src))
+        # Squeeze 3 s of audio packets (from 0:10) onto one spot, 1 tick apart, as yt-dlp's cut does.
+        run("-i", str(src), "-c", "copy", "-bsf:a", "setts=ts='if(lt(N,430),N*1024,if(lt(N,559),430*1024+N-430,(N-129)*1024))'", str(cut))
+        assert seconds(cut) > 19
+        _resync_audio(cut)
+        assert 16.5 < seconds(cut) < 17.5, seconds(cut)
+
+
 if __name__ == "__main__":
+    test_resync_drops_audio_squeezed_onto_a_cut()
     test_partial_subtitles_are_ignored()
     test_subtitle_error_retries_without_subtitles()
     test_sponsorblock_error_keeps_the_video()
